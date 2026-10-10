@@ -142,7 +142,8 @@ export default function Dashboard() {
         }
     }
 
-    const wallets = SERVICES.filter(s => user.services && user.services.includes(s.key))
+    // Le recouvreur n'a pas de stock : on ne lui montre pas les soldes de l'agrégateur.
+    const wallets = user.status === "rec" ? [] : SERVICES.filter(s => user.services && user.services.includes(s.key))
 
   return (
     <div ref={root}>
@@ -193,7 +194,7 @@ export default function Dashboard() {
                 <div className="page-head" style={{ marginBottom: 12 }}>
                     <div>
                         <h2 style={{ fontSize: 18 }}>Profils activés</h2>
-                        <p>{user.status === "rec" ? "Soldes de votre agrégateur (téléphone d'envoi automatique)." : "Soldes connus des SIM du téléphone d'envoi automatique."}</p>
+                        <p>Soldes connus des SIM du téléphone d'envoi automatique.</p>
                     </div>
                 </div>
 
