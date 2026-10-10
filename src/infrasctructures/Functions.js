@@ -1,4 +1,4 @@
-import React, { useContext } from "react";
+import { useContext } from "react";
 import { AuthContext } from "../navigation/AuthProvider";
 
 export const useFetchFunctions = () => {
@@ -231,7 +231,9 @@ const postFunction = async (url, body, token) => {
 
 
 const disconnect = async () => {
-   
+
+      localStorage.removeItem("token");
+      localStorage.removeItem("user");
       setToken(null); 
       setUser(null);
 

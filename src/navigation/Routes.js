@@ -1,57 +1,38 @@
 import React, { useContext, useEffect } from 'react'
-import { useFetchFunctions } from '../infrasctructures/Functions';
+import { connectRealtime, disconnectRealtime, useUserChanged } from '../infrasctructures/realtime';
 import { AuthContext } from './AuthProvider'
 import DashRouter from './DashRouter';
 import HomeRouter from './HomeRouter';
-
-//https://emoney1-206c4d0f8346.herokuapp.com/
-//const GET_USER_URL = "https://emoney2.glitch.me/api/user/getuser"
-//const GET_USER_URL = "https://emoney1-206c4d0f8346.herokuapp.com/api/user/getuser";
-const GET_USER_URL = "https://emoney.onrender.com/api/user/getuser";
+import Loading from '../components/Loading';
 
 
-//https://emoney.onrender.com/
 export default function Routes() {
 
-  const {token, setToken, setUser} = useContext(AuthContext); 
-  const {laFonctionGet} = useFetchFunctions()
+  const {token, user, refreshUser} = useContext(AuthContext); 
 
   useEffect(() => {
 
-    const token = localStorage.getItem("token"); 
-    const user =  JSON.parse(localStorage.getItem("user"));
+    refreshUser();
 
-   console.log("le token 1 est ", token);
-   console.log("le token 2 est ", user);
+  }, [refreshUser])
 
-    setToken(token); 
+  // Même socket que l'app mobile : on reçoit en direct ce qui se passe sur tous les téléphones.
+  useEffect(() => {
 
-    if(user){
+    if(!token) return;
 
-      setUser(user);
+    connectRealtime(token);
 
-      laFonctionGet(GET_USER_URL, token).then((data) => {
+    return () => disconnectRealtime();
 
-          if(data && data.status === 0){
+  }, [token])
 
-              setUser(data.user);
-              localStorage.removeItem("user"); 
-              localStorage.setItem("user", JSON.stringify(data.user))
-          }
-      })
+  // Soldes ou profil modifiés côté serveur (SMS du téléphone d'envoi automatique, etc.).
+  useUserChanged(() => refreshUser());
 
-    }
+  if(!token) return <HomeRouter />
 
+  if(!user) return <div className="splash"><Loading size={72} label="Chargement de votre espace…" /></div>
 
-
-
-    
-
-  },[])
-  
-      return(
-        <>
-          {token ? <DashRouter /> : <HomeRouter />}
-        </>
-      )
+  return <DashRouter />
 }

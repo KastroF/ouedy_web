@@ -1,13 +1,11 @@
 import React from 'react'
-import Lottie from "lottie-react";
-import looading from "../assets/lotties/data.json";
+import OuedyLogo from './OuedyLogo'
 
-export default function Loading({width}) {
+export default function Loading({width, size = 44, label}) {
   return (
-    <div style={{ width: width ? "100%" : "80%", justifyContent: "center", display: "flex",  height: 100 }}>
-       
-       <Lottie  animationData={looading}  />
-     
+    <div className="loading" style={{ width: width ? "100%" : undefined }}>
+       <OuedyLogo size={size} animated={false} spinning={true} />
+       {label && <span>{label}</span>}
     </div>
   )
 }

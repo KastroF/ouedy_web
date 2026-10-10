@@ -1,1069 +1,331 @@
-import React, {useState, useEffect, useRef, useContext} from 'react'
-import { IoChevronBackSharp } from "react-icons/io5";
+import React, { useState, useEffect, useLayoutEffect, useRef, useContext } from 'react'
 import gsap from 'gsap';
-import { IoIosRadioButtonOff } from "react-icons/io";
-import { IoIosRadioButtonOn } from "react-icons/io";
-import FormInput from './FormInput';
+import Select from 'react-select'
+import { IoClose } from "react-icons/io5";
 import { MdOutlineAttachMoney } from "react-icons/md";
-import Button from './Button';
-import ErrorMessage from './ErrorMessage';
-import Loading from './Loading';
-import { AuthContext } from '../navigation/AuthProvider';
-import { useFetchFunctions } from '../infrasctructures/Functions';
 import { IoHomeOutline } from "react-icons/io5";
 import { TiPhoneOutline } from "react-icons/ti";
-import { CiUser } from "react-icons/ci";
-import { CiLock } from "react-icons/ci";
-import Select from 'react-select'
-import { amounts, times } from '../constants/theme';
+import { CiUser, CiLock } from "react-icons/ci";
+import FormInput from './FormInput';
+import Button from './Button';
+import ErrorMessage from './ErrorMessage';
+import { toast } from './Toaster';
+import { AuthContext } from '../navigation/AuthProvider';
+import { useFetchFunctions } from '../infrasctructures/Functions';
+import { ADD_ORDER_URL, ADD_PARTNER_URL, UPDATE_PARTNER_URL, GET_SERVICE_STATUS_URL } from '../infrasctructures/config';
+import { amounts, times, SERVICES } from '../constants/theme';
+import { formatAmount } from '../infrasctructures/orders';
 
+const PHONE_REGEX = /^(07[746]\d{6}|06[2560]\d{6})$/
 
-//const ADD_ORDER_URL = "https://emoney1-206c4d0f8346.herokuapp.com/api/order/addorder"; 
-const ADD_ORDER_URL = "https://emoney.onrender.com/api/order/addorder"; 
+// Le mot de passe d'un point de vente = chiffres 6 à 9 de son numéro principal (même règle que l'app mobile).
+const pinFrom = (phone) => `${phone[5]}${phone[6]}${phone[7]}${phone[8]}`
 
+const selectProps = { classNamePrefix: "rs", menuPortalTarget: document.body, styles: { menuPortal: (base) => ({ ...base, zIndex: 9999 }) } }
 
-//const ADD_PARTNER_URL = "hhttps://emoney1-206c4d0f8346.herokuapp.com/api/partner/addPartner"
-const ADD_PARTNER_URL = "https://emoney.onrender.com/api/partner/addPartner"
+// mode : "send" (envoi à un point de vente), "plus" (ajout), "edit" (modification), "return" (remise d'espèces).
+// position : "rec" ou "pos" pour l'ajout / la modification.
+export default function Modal({ visible, mode, position, item, recs = [], onClose, onDone, onCash }) {
 
-//const UPDATE_PARTNER_URL = "https://emoney1-206c4d0f8346.herokuapp.com/api/partner/updatepartner"; 
-const UPDATE_PARTNER_URL = "https://emoney.onrender.com/api/partner/updatepartner"
+    if (!visible) return null
 
-//const UPDATE_PARTNER_URL = "https://emoney2.glitch.me/api/partner/updatepartner"
-//const ADD_PARTNER_URL = "https://emoney2.glitch.me/api/partner/addPartner"; 
-//const GET_ORDER_URL = "https://emoney2.glitch.me/api/order/getorders"
+    return <ModalContent mode={mode} position={position} item={item || {}} recs={recs} onClose={onClose} onDone={onDone} onCash={onCash} />
+}
 
+function ModalContent({ mode, position, item, recs, onClose, onDone, onCash }) {
 
+    const overlay = useRef(null);
+    const dialog = useRef(null);
+    const { token, user } = useContext(AuthContext);
+    const { postFunction } = useFetchFunctions();
 
-//https://emoney.onrender.com/
+    const isEdit = mode === "edit";
 
-export default function Modal({item, visible, dismiss,  status, recs, position, onClick, load}) {
-
-    const [isClicked, setIsClicked] = useState(""); 
     const [service, setService] = useState("");
-    const divRef = useRef(null);
-    const {token, user} = useContext(AuthContext);
     const [amount, setAmount] = useState("");
     const [amount3, setAmount3] = useState("");
     const [errorMessage, setErrorMessage] = useState("");
-    const [loading, setLoading] = useState(false); 
-    const {postFunction} = useFetchFunctions(); 
-    const [name, setName] = useState("");
-    const [street, setStreet] = useState(""); 
-    const [phone, setPhone] = useState(""); 
+    const [loading, setLoading] = useState(false);
+
+    // Un formulaire de modification part toujours de la fiche du partenaire, jamais du précédent.
+    const [name, setName] = useState(isEdit ? item.name || "" : "");
+    const [street, setStreet] = useState(isEdit ? item.street || "" : "");
+    const [phone, setPhone] = useState(isEdit ? item.phone || "" : "");
     const [password, setPassword] = useState("");
-    const [amPhone, setAmPhone] = useState("");
-    const [mmPhone, setMmPhone] = useState("");
-    const [flashPhone, setFlashPhone] = useState("");
-    const [expressPhone, setExpressPhone] = useState("");
-    const [recId, setRecId] = useState("");
-    const [amount2, setAmount2] = useState(null); 
-    const [time, setTime] = useState(24);
-    const [loadingg, setLoadingg] = useState(false);
+    const [amPhone, setAmPhone] = useState(isEdit ? item.amPhone || "" : "");
+    const [mmPhone, setMmPhone] = useState(isEdit ? item.mmPhone || "" : "");
+    const [flashPhone, setFlashPhone] = useState(isEdit ? item.flashPhone || "" : "");
+    const [expressPhone, setExpressPhone] = useState(isEdit ? item.expressPhone || "" : "");
+    const [recId, setRecId] = useState(isEdit ? item.rec_id || "" : "");
+    const [amount2, setAmount2] = useState(isEdit ? item.amount || null : null);
+    const [time, setTime] = useState(isEdit ? item.time || 24 : 24);
 
+    useLayoutEffect(() => {
+        const ctx = gsap.context(() => {
+            gsap.fromTo(overlay.current, { opacity: 0 }, { opacity: 1, duration: 0.25 })
+            gsap.fromTo(dialog.current, { y: 40, scale: 0.96, opacity: 0 }, { y: 0, scale: 1, opacity: 1, duration: 0.45, ease: "back.out(1.4)" })
+            gsap.from(".dialog > *", { y: 12, opacity: 0, duration: 0.35, stagger: 0.04, delay: 0.12, ease: "power2.out", clearProps: "all" })
+        })
+        return () => ctx.revert()
+    }, [])
 
-
-
-
+    const close = () => {
+        gsap.to(dialog.current, { y: 30, scale: 0.97, opacity: 0, duration: 0.22, ease: "power2.in" })
+        gsap.to(overlay.current, { opacity: 0, duration: 0.25, onComplete: onClose })
+    }
 
     useEffect(() => {
+        const onKey = (e) => { if (e.key === "Escape") close() }
+        window.addEventListener("keydown", onKey)
+        return () => window.removeEventListener("keydown", onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [])
 
+    const fail = (message) => {
+        setErrorMessage(message);
         setLoading(false);
-
-    },[load])
-
-    useEffect(() => {
-
-
-
-            if(status === "edit"){
-
-                setName(item.name); 
-                setStreet(item.street);
-                
-                if(item.amPhone){
-    
-                    setAmPhone(item.amPhone)
-                }
-    
-                if(item.mmPhone){
-    
-                    setMmPhone(item.mmPhone)
-                }
-                if(item.flashPhone){
-    
-                    setFlashPhone(item.flashPhone)
-                }
-    
-                if(item.expressPhone){
-    
-                    setExpressPhone(item.expressPhone)
-                }
-
-                if(item.phone){
-
-                        setPhone(item.phone);
-                }
-
-                if(item.rec_id){
-
-                    setRecId(item.rec_id);
-                }
-
-                if(item.time){
-
-                    setTime(item.time);
-                }
-
-                if(item.amount){
-
-                    setAmount2(item.amount);
-                }
-    
-                //alert(item.time)
-              
-            
-            }
-            
-  
-
-
-
-    }, [item])
-
-    const onSend = () => {
-
-        setLoading(true); 
-
-       // alert(amount3);
-
-        setErrorMessage("");
-
-        if(status === "return"){
-
-            if(amount3){
-
-                const somme = item.rest && item.rest > 0 ?  item.rest  : item.amount; 
-
-                if(parseInt(amount3) <= parseInt(somme)){
-
-                    onClick(item, amount3);
-
-                    setTimeout(() => {
-                        
-                        dismissModal();
-
-                    }, 2000);
-
-                }else{
-
-                        setErrorMessage("Le montant est supérieur au retour E-cash"); 
-                        setLoading(false);
-                }
-
-            }else{
-
-                setErrorMessage("Veuillez remplir tous les champs");
-                setLoading(false); 
-            }
-
-       
-
-
-        }else{
-
-        
-
-        if(!position){
-
-
-        if(service && amount ){
-
-            let phone; 
-
-            if(service === "am"){
-
-                phone = item.amPhone;
-            }
-
-            if(service === "mm"){
-
-                phone = item.mmPhone;
-            }
-
-            if(service === "flash"){
-
-                phone = item.flashPhone;
-            }
-
-            if(service === "express"){
-
-                phone = item.expressPhone;
-            }
-
-
-         
-
-            postFunction(ADD_ORDER_URL, {type: service, amount, _id: item._id, phone, goodPhone: true}, token).then(() => {
-
-                setLoading(false);
-               // setModalVisible3(false);
-                
-               alert("Commande enregistrée avec succès");
-
-               dismissModal()
-            
-                    }, (err) => {
-            
-                            console.log(err);
-                            setLoading(false);
-                    })
-
-
-        }else{
-            setLoading(false);
-            setErrorMessage("Veuillez sélectionner le service, et renseigner le montant")
-        }
-
-
-        }else{
-
-            const regex =  /^(07[746]\d{6}|06[2560]\d{6})$/
-
-            if(position === "rec"){
-
-                if(name && phone && password){
-
-                    if(password.length === 4){
-
-                        if(regex.test(phone)){
-
-                            postFunction(ADD_PARTNER_URL, {name, street, phone, password, status: position}, token).then((data) => {
-
-                                if(data){
-
-                                    if(data.status === 0){
-
-                                            alert(data.message); 
-                                            setLoading(false);
-                                            window.location.reload(false);
-                                    }
-
-                                }else{
-
-                                    alert("Une erreur s'est produite"); 
-                                    setLoading(false);
-                                }
-                            })
-
-                        }else{
-
-                            setLoading(false); 
-                            setErrorMessage("Format du numéro de téléphone invalide");
-                        }
-
-                    }else{
-
-                            setLoading(false); 
-                            setErrorMessage("Format de mot de passe invalide"); 
-                    }
-
-                }else{
-
-                    setErrorMessage("Veuillez remplir tous les champs"); 
-                    setLoading(false);
-                }
-            }
-
-
-
-            if(position === "pos"){
-
-
-
-                    if(name && street && (amPhone || mmPhone || flashPhone || expressPhone) && recId && amount2 && time){
-
-                        let lePhone; 
-                        let lePassword;
-
-                        if(amPhone){
-
-                            lePhone = amPhone; 
-                            lePassword = `${amPhone[5]}${amPhone[6]}${amPhone[7]}${amPhone[8]}`
-                        
-                        }else if(mmPhone){
-
-                            lePhone = mmPhone; 
-                            lePassword = `${mmPhone[5]}${mmPhone[6]}${mmPhone[7]}${mmPhone[8]}`
-                        
-                        }else if(flashPhone){
-
-                            lePhone = flashPhone; 
-                            lePassword = `${flashPhone[5]}${flashPhone[6]}${flashPhone[7]}${flashPhone[8]}`
-                        
-                        
-                        }else if(expressPhone){
-
-                            lePhone = expressPhone; 
-                            lePassword = `${expressPhone[5]}${expressPhone[6]}${expressPhone[7]}${expressPhone[8]}`
-                            
-                        }
-
-
-                        if((amPhone && !regex.test(amPhone)) || (mmPhone && !regex.test(mmPhone)) 
-                        || (expressPhone && ! regex.test(expressPhone)) || (flashPhone && !regex.test(flashPhone))){
-
-                            setErrorMessage("Vérifier le(s) numéro(s) de téléphone; Format invalide");
-                            setLoading(false); 
-
-                        }else{
-
-
-                            postFunction(ADD_PARTNER_URL, {name, street, amPhone, mmPhone, 
-                                expressPhone, flashPhone, status, phone: lePhone, password: lePassword, 
-                            time, amount2, recId}, token).then((data) => {
-
-
-                                if(data && data.status === 0){
-
-                                    setLoading(false); 
-                                 
-                                    alert(data.message);
-                                    window.location.reload(false);
-                                    
-                                   
-                                }
-
-                                if(data && data.status === 1){
-
-                                        setErrorMessage(data.message); 
-                                        setLoading(false); 
-                                      //  scrollViewRef.current.scrollToEnd({ animated: true });
-                                }
-
-
-
-
-                            }, (err) => {
-
-                                    console.log(err)
-                            })
-
-
-                        }
-
-
-                    
-                    }else{
-
-                            setErrorMessage("Veuillez vérifier les champs obligatoires");
-                            setLoading(false)
-                    }
-            }
-                
-        }
-        
-        }
     }
 
-    useEffect(() => {
+    const finish = (message) => {
+        setLoading(false);
+        toast(message);
+        if (onDone) onDone();
+        close();
+    }
 
-        setAmount3("");
+    // ---- Remise d'espèces sur un retour ----
+    const onReturn = () => {
 
-        if(visible){
+        if (!amount3) return fail("Veuillez remplir tous les champs");
 
-            gsap.to(divRef.current, {
+        const somme = item.rest && item.rest > 0 ? item.rest : item.amount;
 
-                opacity: 1, 
-               
-                duration: 1, 
-                ease: "power2.inOut",
-                display: "flex", 
-            }); 
+        if (parseInt(amount3) > parseInt(somme)) return fail("Le montant est supérieur au retour E-cash");
 
-            dismiss()
+        Promise.resolve(onCash(item, amount3)).then((ok) => {
+            if (ok === false) return fail("Une erreur s'est produite");
+            finish("Remise enregistrée");
+        })
+    }
 
-        }
+    // ---- Envoi : la commande part dans la file du téléphone d'envoi automatique ----
+    const onSendOrder = async () => {
 
-    }, [visible])
+        if (!service || !amount) return fail("Veuillez sélectionner le service, et renseigner le montant");
 
-    const dismissModal = () => {
+        // Mêmes garde-fous que l'app mobile (PartnerDetails.js).
+        if (parseInt(amount) < 10000) return fail("Le montant de la transaction ne peut être inférieur à 10 000 Fcfa");
 
-            setService("");
-            setAmount("");
-            setName("");
-            setAmPhone(""); 
-            setMmPhone(""); 
-            setStreet("");
-            setFlashPhone(""); 
-            setExpressPhone("");
-            setErrorMessage("");
+        const svc = SERVICES.find(s => s.key === service);
+        const balance = user[svc.balance];
 
-            gsap.to(divRef.current, {
+        if (balance && parseInt(balance) < parseInt(amount)) return fail("Le solde de votre compte est insuffisant");
 
-                opacity: 0, 
-               
-                duration: 1, 
-                ease: "power2.inOut",
-                display: "none", 
+        const status = await postFunction(GET_SERVICE_STATUS_URL, { name: service }, token);
+
+        if (!status || status.status !== 0) return fail("Une erreur s'est produite");
+        if (!status.service || !status.service.status) return fail(`Contactez l'administrateur de l'application car le service ${svc.label} est actuellement suspendu`);
+
+        const data = await postFunction(ADD_ORDER_URL, { type: service, amount, _id: item._id, phone: item[svc.phone], goodPhone: true }, token);
+
+        if (data && data.status === 0) return finish("Commande enregistrée avec succès");
+
+        fail("La commande n'a pas pu être enregistrée");
+    }
+
+    // ---- Ajout d'un recouvreur ou d'un point de vente ----
+    const onAdd = () => {
+
+        if (position === "rec") {
+
+            if (!name || !phone || !password) return fail("Veuillez remplir tous les champs");
+            if (password.length !== 4) return fail("Format de mot de passe invalide");
+            if (!PHONE_REGEX.test(phone)) return fail("Format du numéro de téléphone invalide");
+
+            postFunction(ADD_PARTNER_URL, { name, street, phone, password, status: "rec" }, token).then((data) => {
+                if (data && data.status === 0) return finish(data.message);
+                fail(data && data.message ? data.message : "Une erreur s'est produite");
             })
-    }
 
-
-    const handleClick = (text) => {
-
-        setIsClicked(text); 
-
-        if(text === "icon"){
-
-                dismissModal();
+            return;
         }
 
-        setTimeout(() => {
-            
-            setIsClicked("");
+        if (!(name && street && (amPhone || mmPhone || flashPhone || expressPhone) && recId && amount2 && time)) {
+            return fail("Veuillez vérifier les champs obligatoires");
+        }
 
-        }, 200);
+        if ((amPhone && !PHONE_REGEX.test(amPhone)) || (mmPhone && !PHONE_REGEX.test(mmPhone))
+            || (expressPhone && !PHONE_REGEX.test(expressPhone)) || (flashPhone && !PHONE_REGEX.test(flashPhone))) {
+            return fail("Vérifier le(s) numéro(s) de téléphone; Format invalide");
+        }
+
+        // Numéro de connexion = premier numéro renseigné, dans cet ordre.
+        const lePhone = amPhone || mmPhone || flashPhone || expressPhone;
+
+        postFunction(ADD_PARTNER_URL, {
+            name, street, amPhone, mmPhone, expressPhone, flashPhone,
+            status: "pos", phone: lePhone, password: pinFrom(lePhone),
+            time, amount: amount2, recId
+        }, token).then((data) => {
+            if (data && data.status === 0) return finish(data.message);
+            fail(data && data.message ? data.message : "Une erreur s'est produite");
+        })
     }
 
-    const customStyles = {
-        control: (base) => ({
-          ...base,
-          zIndex: 2,  // Priorité pour le Select
-        }),
-        menu: (base) => ({
-          ...base,
-          zIndex: 3,  // Priorité pour le menu déroulant
-        }),
-        menuPortal: (base) => ({
-          ...base,
-          zIndex: 9999, // S'assurer que le menu est au-dessus de tout
-        }),
-      };
-
-    const diss = () => {
-
-
-    }
-
-
-    const handleChange = (text, e) => {
-
-            console.log(text +" " + e.value);
-
-            if(text === "rec"){
-
-                    setRecId(e.value)
-            }
-
-            if(text === "amount"){
-
-                    setAmount2(e.value);
-            }
-
-            if(text === "time"){
-
-                setTime(e.value);
-            }
-    }
-
+    // ---- Modification : on n'envoie que ce qui a changé ----
     const onValid = () => {
 
         const partner = item;
-        setErrorMessage("");
+        const body = {};
 
-        setLoading(true)
-        const body = {}; 
+        if (!name) return fail("Le nom est obligatoire");
 
+        if (partner.name !== name) body.name = name;
+        if ((partner.street || "") !== street) body.street = street;
 
-            if(partner && partner.name !== name){
+        if (position === "rec") {
 
-                body.name = name; 
-
+            if (phone !== (partner.phone || "")) {
+                if (!PHONE_REGEX.test(phone)) return fail("Format du numéro de téléphone invalide");
+                body.phone = phone;
             }
 
-            if(partner && partner.street !== street){
-
-                body.street = street; 
-
+            if (password) {
+                if (password.length !== 4) return fail("Format de mot de passe invalide");
+                body.password = password;
             }
 
-            if(partner && partner.amPhone !== amPhone){
+        } else {
 
-                body.amPhone = amPhone; 
-               
+            const phones = [["amPhone", amPhone], ["flashPhone", flashPhone], ["mmPhone", mmPhone], ["expressPhone", expressPhone]];
 
-                if(partner.amPhone === partner.phone){
-
-                        body.phone = amPhone;
-                        body.password = `${amPhone[5]}${amPhone[6]}${amPhone[7]}${amPhone[8]}`
-                }
-
+            for (const [, value] of phones) {
+                if (value && !PHONE_REGEX.test(value)) return fail("Vérifier le(s) numéro(s) de téléphone; Format invalide");
             }
 
-            if(partner && partner.flashPhone !== flashPhone){
+            for (const [field, value] of phones) {
 
-                body.flashPhone = flashPhone; 
+                if ((partner[field] || "") !== value) {
 
-                if(partner.flashPhone === partner.phone){
+                    body[field] = value;
 
-                        body.phone = flashPhone;
-                        body.password  = `${flashPhone[5]}${flashPhone[6]}${flashPhone[7]}${flashPhone[8]}`
-                }
-
-            }
-
-            if(partner && partner.mmPhone !== mmPhone){
-
-                body.mmPhone = mmPhone; 
-
-                if(partner.mmPhone === partner.phone){
-
-                        body.phone = mmPhone;
-                        body.password  = `${mmPhone[5]}${mmPhone[6]}${mmPhone[7]}${mmPhone[8]}`
-                }
-
-            }
-
-            if(partner && partner.expressPhone !== expressPhone){
-
-                body.expressPhone = expressPhone; 
-
-                if(partner === partner.phone){
-
-                        body.phone = expressPhone;
-                        body.password  = `${expressPhone[5]}${expressPhone[6]}${expressPhone[7]}${expressPhone[8]}`
-                }
-
-            }
-
-            if(partner && partner.rec_id !== recId){
-
-                    body.rec_id = recId; 
-            }
-
-            if(partner && partner.time !== time){
-
-                body.time = time; 
-            }
-
-            if(partner && partner.amount !== amount2){
-
-                body.amount = amount2; 
-            }
-
-            const regex =  /^(07[746]\d{6}|06[2560]\d{6})$/
-
-            if(!name) {
-
-                setErrorMessage("Le nom est obligatoire");
-                setLoading(false);
-            
-            
-            }else{
-
-                if(amPhone && !regex.test(amPhone)){
-
-                    setErrorMessage("Vérifier le(s) numéro(s) de téléphone; Format invalide");
-                    setLoading(false);
-                
-                }else{
-
-                    
-                    if(mmPhone && !regex.test(mmPhone)){
-
-                        setErrorMessage("Vérifier le(s) numéro(s) de téléphone; Format invalide");
-                        setLoading(false);
-                    
-                    }else{
-    
-                        if(flashPhone && !regex.test(flashPhone)){
-
-                            setErrorMessage("Vérifier le(s) numéro(s) de téléphone; Format invalide");
-                            setLoading(false);
-                        
-                        }else{
-        
-                            if(expressPhone && !regex.test(expressPhone)){
-
-                                setErrorMessage("Vérifier le(s) numéro(s) de téléphone; Format invalide");
-                                setLoading(false);
-                            
-                            }else{
-            
-                                console.log(body)
-                   
-
-                                    body._id = item._id; 
-
-                                    postFunction(UPDATE_PARTNER_URL, body, token).then((data) => {
-
-                                        if(data && data.status === 0){
-
-                                            alert("Modification effectuée avec succès"); 
-                                          
-                                            setLoading(false);
-                                            window.location.reload(false);
-                                            dismiss()
-                                        }
-
-
-                                            if(data && data.status === 1){
-
-                                                setErrorMessage(data.message); 
-                                                setLoading(false); 
-                                              //  scrollViewRef.current.scrollToEnd({ animated: true });
-                                        }
-
-
-
-
-
-
-
-
-                                    }, (err) => {
-
-                                            console.log(err)
-                                    })
-
-                                
-                              
-
-                            }
-                                
-                        }
-                            
+                    // Si ce numéro servait à se connecter, le numéro de connexion et le code suivent.
+                    if (partner[field] === partner.phone && value) {
+                        body.phone = value;
+                        body.password = pinFrom(value);
                     }
-                    
                 }
-
             }
 
+            if (partner.rec_id !== recId) body.rec_id = recId;
+            if (partner.time !== time) body.time = time;
+            if (partner.amount !== amount2) body.amount = amount2;
+        }
 
+        body._id = item._id;
+
+        postFunction(UPDATE_PARTNER_URL, body, token).then((data) => {
+            if (data && data.status === 0) return finish("Modification effectuée avec succès");
+            fail(data && data.message ? data.message : "Une erreur s'est produite");
+        })
     }
 
+    const submit = () => {
 
-  return (
-    <div ref={divRef} style={{
-        position: "absolute", 
-        top: 0, 
-        left: 0, 
-        zIndex: 100,
-        width: "100%", 
-        height: "100%", 
-        boxSizing: "border-box", 
-        backgroundColor: "rgba(0,0,0,0.4)", 
-        padding: "30px 0", 
-        display: "none",
-        opacity: 0, 
-        alignItems: "center", 
-        justifyContent: "center"
-    }}>
-      <div style={{
-            width: "40%", 
-            height: "100%", 
-            backgroundColor: "#fff", 
-            overflowY: "auto", 
-            borderRadius: 8,
-            padding: 20, 
-            paddingBottom: 50, 
-            boxSizing: "border-box"
-        }}>
-            <div>
-                <IoChevronBackSharp className={isClicked ? "clickedd" : ""} onClick={() => handleClick("icon")} size={30} style={{cursor: "pointer"}} /> 
-            </div>
+        if (loading) return;
 
-            <div className='acafad' style={{
-                fontWeight: 700, 
-                marginTop: 15, 
-                width: "100%", 
-                textAlign: "center", 
-                fontSize: 25
-            }}>
-                {status === "send" ? "FAIRE UN ENVOI" : ""} 
-                {status === "send" ? <div> À </div> : ""}
-                {status === "send" ? <div> {item.name} </div> : ""}
-                {status === "plus" ? ` AJOUTER UN ${position === "pos" ? "POINT DE VENTE" : "RECOUVREUR" }` : ""} 
-                {status === "return" ? "REMISE DES ESPÈCES" : ""}
-                {status === "edit" ? "MODIFIER UN PARTENAIRE" : ""}
-            </div>
-            <div className='acafad' style={{
-                fontWeight: "normal", 
-                marginTop: 15, 
-                width: "100%", 
-                textAlign: "center", 
-                
-            }}>
-                {status === "send" ? "Choisissez le service avec lequel vous souhaitez faire le dépôt, saissez le montant et cliquez sur envoyer" : ""}
-                {status === "plus" ? "Saisissez les différentes informations (lorsqu'elles sont disponibles) concernant le partenaire que vous voulez rajouter." : ""} 
-                {status === "edit" ? "Modifiez les champs concernés et cliquer sur le bouton Envoyer pour enregistrer vos modifications" : ""}
-                {status === "return" ? `Entrez ci-dessous le montant remis en espèce dans les ${item && item.rest && item.rest > 0 ? item.rest.toLocaleString("FR-fr") : item.amount &&  item.amount.toLocaleString("FR-fr") } Fcfa` : ""}
+        setErrorMessage("");
+        setLoading(true);
 
-           </div>
+        if (mode === "return") return onReturn();
+        if (mode === "send") return onSendOrder().catch(() => fail("Une erreur s'est produite"));
+        if (mode === "edit") return onValid();
+        return onAdd();
+    }
 
-            {
-                item && item.amPhone && status === "send" ? <div onClick={() => setService("am") } style={{
-                    display: "flex", 
-                    alignItems: "center", 
-                    marginTop: 20, 
-                    fontWeight: 800,
-                    borderBottom: "1px solid #ccc", 
-                    padding: "10px 0", 
-                    cursor: "pointer"
-                }}>
-                            {service === "am" ? <IoIosRadioButtonOn /> : <IoIosRadioButtonOff />} 
-                            <div style={{marginLeft: 10}}>Airtel Money</div>
-                    </div> : ""
-            }
-            {
-                item && item.mmPhone && status === "send" ? <div onClick={() => setService("mm") } style={{
-                    display: "flex", 
-                    alignItems: "center", 
-                    marginTop: 20, 
-                    fontWeight: 800,
-                    borderBottom: "1px solid #ccc", 
-                    padding: "0px 0 20px 0", 
-                    cursor: "pointer"
-                }}>
-                            {service === "mm" ? <IoIosRadioButtonOn /> : <IoIosRadioButtonOff />} 
-                            <div style={{marginLeft: 10}}>Moov Money</div>
-                    </div> : ""
-            }
-             {
-                item && item.flashPhone && status === "send" ? <div onClick={() => setService("flash") } style={{
-                    display: "flex", 
-                    alignItems: "center", 
-                    marginTop: 20, 
-                    fontWeight: 800,
-                    borderBottom: "1px solid #ccc", 
-                    padding: "0px 0 20px 0", 
-                    cursor: "pointer"
-                }}>
-                            {service === "flash" ? <IoIosRadioButtonOn /> : <IoIosRadioButtonOff />} 
-                            <div style={{marginLeft: 10}}>Flash Airtel</div>
-                    </div> : ""
-            }
-             {
-                item && item.expressPhone && status === "send" ? <div onClick={() => setService("express") } style={{
-                    display: "flex", 
-                    alignItems: "center", 
-                    marginTop: 20, 
-                    fontWeight: 800,
-                    borderBottom: "1px solid #ccc", 
-                    padding: "0px 0 20px 0", 
-                    cursor: "pointer"
-                }}>
-                            {service === "express" ? <IoIosRadioButtonOn /> : <IoIosRadioButtonOff />} 
-                            <div style={{marginLeft: 10}}>Express Libertis</div>
-                    </div> : ""
-            }
+    const who = position === "pos" ? "point de vente" : "recouvreur";
 
+    const titles = {
+        send: { title: `Envoi à ${item.name || ""}`, text: "Choisissez le service, saisissez le montant : la commande part directement au téléphone d'envoi automatique." },
+        plus: { title: `Ajouter un ${who}`, text: "Saisissez les informations disponibles sur le partenaire à ajouter." },
+        edit: { title: `Modifier ${item.name || "le partenaire"}`, text: "Modifiez les champs concernés puis enregistrez." },
+        return: { title: "Remise des espèces", text: `Montant remis en espèces sur les ${formatAmount(item.rest && item.rest > 0 ? item.rest : item.amount)} Fcfa.` },
+    }[mode] || { title: "", text: "" };
 
-           { status === "send" && <div style={{
-                marginTop: 15
-            }} >
-                <FormInput onChange={(e) => setAmount(e.target.value)} label="Montant" placeholder="Montant Minimal : 10 000 Fcfa" Icon={MdOutlineAttachMoney} full={true} value={amount} />
-            </div> }
+    const posPhones = [
+        { key: "amPhone", label: "Numéro Airtel Money", value: amPhone, set: setAmPhone, hint: "Ex: 077010101" },
+        { key: "mmPhone", label: "Numéro Moov Money", value: mmPhone, set: setMmPhone, hint: "Ex: 066010101" },
+        { key: "flashPhone", label: "Numéro Flash Airtel", value: flashPhone, set: setFlashPhone, hint: "Ex: 077010101" },
+        { key: "expressPhone", label: "Numéro Express Libertis", value: expressPhone, set: setExpressPhone, hint: "Ex: 066010101" },
+    ].filter(p => user && user[p.key]);
 
+    return (
+        <div className="overlay" ref={overlay} onMouseDown={(e) => { if (e.target === overlay.current) close() }}>
+            <div className="dialog" ref={dialog} role="dialog" aria-modal="true">
 
-
-
-            { status === "return" && <div style={{
-                marginTop: 15
-            }} >
-                <FormInput onChange={(e) => setAmount3(e.target.value)} label="Montant" placeholder="Entrez le montant ici..." Icon={MdOutlineAttachMoney} full={true} value={amount3} />
-            </div> }
-
-            {
-                status === "plus" && 
-
-                <div className='acafad' style={{
-                    marginTop: 15
-                }}>
-                    <div style={{
-                        marginTop: 15
-                    }}>
-                        <FormInput value={name} onChange={(e) => setName(e.target.value)} placeholder="Entrez son nom ici" label={`Nom du ${position === "rec" ? "recouvreur" : "point de vente"} `} Icon={CiUser} full={true} />
+                <div className="dialog-head">
+                    <div style={{ flex: 1 }}>
+                        <h2>{titles.title}</h2>
+                        <p>{titles.text}</p>
                     </div>
-
-                    <div style={{
-                        marginTop: 15
-                    }}>
-                        <FormInput value={street} onChange={(e) => setStreet(e.target.value)} placeholder="Entrez le nom de son quartier" label="Quartier" Icon={IoHomeOutline} full={true} />
-                    </div>
-
-                    {
-                        position === "rec" && <div style={{marginTop: 30, marginBottom: 10, fontWeight: 700, color: "red", 
-                        textDecorationLine: "underline"}}>
-                                    Informations de connexion : 
-                            </div>
-                    }
-
-                    {
-                        position === "rec" && <div style={{
-                                marginTop: 15, 
-
-                        }}>
-                            <FormInput value={phone} onChange={(e) => setPhone(e.target.value)} label="Numéro de connexion" placeholder="Le numéro qui lui permettra de se connecter" full={true} Icon={TiPhoneOutline}/>
-                            </div>
-                    }
-                    
-                   
-
-                    {
-                        position === "rec" && <div style={{
-                                marginTop: 15, 
-
-                        }}>
-                            <FormInput label="Mot de passe" onChange={(e) => setPassword(e.target.value)} value={password} password={true} placeholder="Mot de passe (4chiffres)" full={true} Icon={CiLock}/>
-                            </div>
-                    }
-
-                    {
-                        position === "pos" && user && user.amPhone && <div style={{
-                                marginTop: 15, 
-
-                        }}>
-                            <FormInput value={amPhone} onChange={(e) => setAmPhone(e.target.value)} label="Numéro Airtel Money" placeholder="Ex: 077010101" full={true} Icon={TiPhoneOutline}/>
-                            </div>
-                    }
-
-                    {   
-                        position === "pos" && user && user.mmPhone && <div style={{
-                                marginTop: 15, 
-
-                        }}>
-                            <FormInput value={mmPhone} onChange={(e) => setMmPhone(e.target.value)} label="Numéro Moov Money" placeholder="Ex: 066010101" full={true} Icon={TiPhoneOutline}/>
-                            </div>
-                    }
-
-                        {
-                        position === "pos" && user && user.flashPhone && <div style={{
-                                marginTop: 15, 
-
-                        }}>
-                            <FormInput value={flashPhone} onChange={(e) => setFlashPhone(e.target.value)} label="Numéro Flash Airtel " placeholder="Ex: 077010101" full={true} Icon={TiPhoneOutline}/>
-                            </div>
-                    }
-
-                    {
-                        position === "pos" && user && user.expressPhone && <div style={{
-                                marginTop: 15, 
-
-                        }}>
-                            <FormInput value={expressPhone} onChange={(e) => setExpressPhone(e.target.value)} label="Numéro Express Libertis " placeholder="Ex: 066010101" full={true} Icon={TiPhoneOutline}/>
-                            </div>
-                    }
-
-                    {
-                        position === "pos" && <div style={{
-                                marginTop: 15
-                        }}> <div style={{
-                            marginBottom: 4, 
-                            fontWeight: 500, 
-
-                        }}>
-                                Choisir un recouvreur
-                            </div>
-
-                             <Select options={recs} styles={customStyles} onChange={(e) => handleChange("rec", e)} isDisabled={recs.length === 0} defaultValue={recs[0]} menuPortalTarget={document.body} /> 
-
-                        </div>
-                    }
-
-
-                    {
-                        position === "pos" && <div style={{
-                                marginTop: 15
-                        }}> <div style={{
-                            marginBottom: 4, 
-                            fontWeight: 500, 
-
-                        }}>
-                                Fixer un montant maximum de commande
-                            </div>
-
-                             <Select options={amounts} onChange={(e) => handleChange("amount", e)} styles={customStyles} defaultValue={amounts[0]} menuPortalTarget={document.body} /> 
-
-                        </div>
-                    }
-
-                    {
-                        position === "pos" && <div style={{
-                                marginTop: 15
-                        }}> <div style={{
-                            marginBottom: 4, 
-                            fontWeight: 500, 
-
-                        }}>
-                                Fixer une heure maximale pour commander
-                            </div>
-
-                             <Select options={times} styles={customStyles} onChange={(e) => handleChange("time", e)} defaultValue={times[1]} menuPortalTarget={document.body} /> 
-
-                        </div>
-                    }
-                    
-
-
-
-
+                    <button className="icon-btn dark" onClick={close} aria-label="Fermer"><IoClose /></button>
                 </div>
-            }
 
-
-
-
-            {
-                status === "edit" && 
-
-                <div className='acafad' style={{
-                    marginTop: 15
-                }}>
-                    <div style={{
-                        marginTop: 15
-                    }}>
-                        <FormInput value={name} focuss={true} onChange={(e) => setName(e.target.value)} placeholder="Entrez son nom ici" label={`Nom du ${position === "rec" ? "recouvreur" : "point de vente"} `} Icon={CiUser} full={true} />
+                {mode === "send" && <>
+                    <div className="choice-list">
+                        {SERVICES.filter(s => item[s.phone]).map(s => (
+                            <button key={s.key} className={`choice ${service === s.key ? "is-selected" : ""}`} onClick={() => setService(s.key)}>
+                                <img src={s.logo} alt="" />
+                                {s.label}
+                            </button>
+                        ))}
                     </div>
+                    <FormInput isNumber onChange={(e) => setAmount(e.target.value)} label="Montant" placeholder="Montant minimal : 10 000 Fcfa" Icon={MdOutlineAttachMoney} value={amount} />
+                </>}
 
-                    <div style={{
-                        marginTop: 15
-                    }}>
-                        <FormInput value={street} focuss={true} onChange={(e) => setStreet(e.target.value)} placeholder="Entrez le nom de son quartier" label="Quartier" Icon={IoHomeOutline} full={true} />
-                    </div>
+                {mode === "return" &&
+                    <FormInput isNumber onChange={(e) => setAmount3(e.target.value)} label="Montant" placeholder="Entrez le montant ici…" Icon={MdOutlineAttachMoney} value={amount3} autoFocus />
+                }
 
-                    {
-                        position === "rec" && <div style={{marginTop: 30, marginBottom: 10, fontWeight: 700, color: "red", 
-                        textDecorationLine: "underline"}}>
-                                    Informations de connexion : 
-                            </div>
-                    }
+                {(mode === "plus" || mode === "edit") && <>
 
-                    {
-                        position === "rec" && <div style={{
-                                marginTop: 15, 
+                    <FormInput value={name} onChange={(e) => setName(e.target.value)} placeholder="Entrez son nom ici" label={`Nom du ${who}`} Icon={CiUser} />
+                    <FormInput value={street} onChange={(e) => setStreet(e.target.value)} placeholder="Entrez le nom de son quartier" label="Quartier" Icon={IoHomeOutline} />
 
-                        }}>
-                            <FormInput value={phone} focuss={true} onChange={(e) => setPhone(e.target.value)} label="Numéro de connexion" placeholder="Le numéro qui lui permettra de se connecter" full={true} Icon={TiPhoneOutline}/>
-                            </div>
-                    }
-                    
-                   
+                    {position === "rec" && <>
+                        <div className="section-title">Informations de connexion</div>
+                        <FormInput isNumber value={phone} onChange={(e) => setPhone(e.target.value)} label="Numéro de connexion" placeholder="Le numéro qui lui permettra de se connecter" Icon={TiPhoneOutline} />
+                        <FormInput password value={password} onChange={(e) => setPassword(e.target.value)} label={isEdit ? "Nouveau mot de passe (facultatif)" : "Mot de passe"} placeholder="4 chiffres" Icon={CiLock} />
+                    </>}
 
-                    {
-                        position === "rec" && <div style={{
-                                marginTop: 15, 
+                    {position === "pos" && <>
 
-                        }}>
-                            <FormInput label="Mot de passe" onChange={(e) => setPassword(e.target.value)} value={password} password={true} placeholder="Mot de passe (4chiffres)" full={true} Icon={CiLock}/>
-                            </div>
-                    }
+                        {posPhones.length > 0 && <div className="section-title">Numéros</div>}
 
-                    {
-                        position === "pos" && user && user.amPhone && <div style={{
-                                marginTop: 15, 
+                        {posPhones.map(p => (
+                            <FormInput key={p.key} isNumber value={p.value} onChange={(e) => p.set(e.target.value)} label={p.label} placeholder={p.hint} Icon={TiPhoneOutline} />
+                        ))}
 
-                        }}>
-                            <FormInput focuss={true} value={amPhone} onChange={(e) => setAmPhone(e.target.value)} label="Numéro Airtel Money" placeholder="Ex: 077010101" full={true} Icon={TiPhoneOutline}/>
-                            </div>
-                    }
+                        <label className="label">Recouvreur</label>
+                        <Select {...selectProps} options={recs} placeholder="Choisir un recouvreur" isDisabled={recs.length === 0}
+                            value={recs.find(r => r.value === recId) || null} onChange={(e) => setRecId(e.value)} />
 
-                    {   
-                        position === "pos" && user && user.mmPhone && <div style={{
-                                marginTop: 15, 
+                        <label className="label">Montant maximum de commande</label>
+                        <Select {...selectProps} options={amounts} placeholder="Choisir un plafond"
+                            value={amounts.find(a => a.value === amount2) || null} onChange={(e) => setAmount2(e.value)} />
 
-                        }}>
-                            <FormInput focuss={true} value={mmPhone} onChange={(e) => setMmPhone(e.target.value)} label="Numéro Moov Money" placeholder="Ex: 066010101" full={true} Icon={TiPhoneOutline}/>
-                            </div>
-                    }
+                        <label className="label">Heure maximale pour commander</label>
+                        <Select {...selectProps} options={times}
+                            value={times.find(t => t.value === time) || null} onChange={(e) => setTime(e.value)} />
+                    </>}
+                </>}
 
-                        {
-                        position === "pos" && user && user.flashPhone && <div style={{
-                                marginTop: 15, 
-
-                        }}>
-                            <FormInput focuss={true} value={flashPhone} onChange={(e) => setFlashPhone(e.target.value)} label="Numéro Flash Airtel " placeholder="Ex: 077010101" full={true} Icon={TiPhoneOutline}/>
-                            </div>
-                    }
-
-                    {
-                        position === "pos" && user && user.expressPhone && <div style={{
-                                marginTop: 15, 
-
-                        }}>
-                            <FormInput focuss={true} value={expressPhone} onChange={(e) => setExpressPhone(e.target.value)} label="Numéro Express Libertis " placeholder="Ex: 066010101" full={true} Icon={TiPhoneOutline}/>
-                            </div>
-                    }
-
-                    {
-                        position === "pos" && <div style={{
-                                marginTop: 15
-                        }}> <div style={{
-                            marginBottom: 4, 
-                            fontWeight: 500, 
-
-                        }}>
-                                Choisir un recouvreur
-                            </div>
-
-                             <Select options={recs} styles={customStyles} onChange={(e) => handleChange("rec", e)} isDisabled={recs.length === 0} value={(status === "edit"  && !recId) ? recs.filter(itemm => itemm.value === item.rec_id )[0] : recs.filter(itemm => itemm.value === recId)[0]} defaultValue={status === "edit" ? recs.filter(itemm => itemm.value === item.rec_id )[0] : recs[0] } menuPortalTarget={document.body} /> 
-
-                        </div>
-                    }
-
-
-                    {
-                        position === "pos" && <div style={{
-                                marginTop: 15
-                        }}> <div style={{
-                            marginBottom: 4, 
-                            fontWeight: 500, 
-
-                        }}>
-                                Fixer un montant maximum de commande
-                            </div>
-
-                             <Select options={amounts} onChange={(e) => handleChange("amount", e)} styles={customStyles} defaultValue={status === "edit" ? amounts.filter(itemm => itemm.value === item.amount)[0] : amounts[0]} value={(status === "edit" && !amount2) ? amounts.filter(itemm => itemm.value === item.amount)[0] : amounts.filter(itemm => itemm.value === amount2)[0]} menuPortalTarget={document.body} /> 
-
-                        </div>
-                    }
-
-                    {
-                        position === "pos" && <div style={{
-                                marginTop: 15
-                        }}> <div style={{
-                            marginBottom: 4, 
-                            fontWeight: 500, 
-
-                        }}>
-                                Fixer une heure maximale pour commander
-                            </div>
-
-                             <Select options={times} styles={customStyles} onChange={(e) => handleChange("time", e)} defaultValue={status === "edit" ? times.filter(itemm => itemm.value === item.times)[0] : times[1]} value={(status === "edit" && !time) ? times.filter(itemm => itemm.value === item.time)[0] : times.filter(itemm => itemm.value === time )[0]} menuPortalTarget={document.body} /> 
-
-                        </div>
-                    }
-                    
-
-
-
-
+                <div className="dialog-actions">
+                    <Button onClick={submit} loading={loading} text={mode === "edit" ? "Enregistrer" : mode === "send" ? "Envoyer" : "Valider"} />
                 </div>
-            }
 
-
-
-           
-            <div style={{
-                marginTop: 15
-            }}> 
-                  <Button onClick={() => { !loading ? status === "edit" ? onValid() : onSend() : diss()}} text="Envoyer" full={true} />
+                {errorMessage && <ErrorMessage errorMessage={errorMessage} />}
             </div>
-          
-
-            {errorMessage && <ErrorMessage width={true} errorMessage={errorMessage} />}
-            {loading  && <Loading width={true}  />}
         </div>
-    </div>
-  )
+    )
 }

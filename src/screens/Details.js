@@ -1,365 +1,130 @@
-import React, { useContext, useEffect, useState } from 'react'
+import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { FaChevronLeft } from "react-icons/fa";
+import Select from "react-select"
+import gsap from 'gsap';
+import { IoClose } from "react-icons/io5";
 import { AuthContext } from '../navigation/AuthProvider';
 import { useFetchFunctions } from '../infrasctructures/Functions';
-import Select from "react-select"
+import { GET_ORDER_URL } from '../infrasctructures/config';
+import { useOrdersChanged } from '../infrasctructures/realtime';
+import { formatAmount } from '../infrasctructures/orders';
+import { useStagger, useFlash } from '../infrasctructures/animations';
 import Item from '../components/Item';
-import { COLORS } from '../constants/theme';
 import Loading from '../components/Loading';
-import { HiOutlineArrowLeftStartOnRectangle } from "react-icons/hi2";
-import { HiOutlineArrowRightOnRectangle } from "react-icons/hi2";
+import Pager from '../components/Pager';
+import { SERVICE_FILTERS } from '../constants/theme';
 
-//const GET_ORDER_URL = "https://emoney1-206c4d0f8346.herokuapp.com/api/order/getorders"
-const GET_ORDER_URL = "https://ouedy-node.onrender.com/api/order/getorders"
-//https://emoney.onrender.com/
-//const GET_ORDER_URL = "https://emoney2.glitch.me/api/order/getorders"
+const selectProps = { classNamePrefix: "rs", menuPortalTarget: document.body, styles: { menuPortal: (base) => ({ ...base, zIndex: 9999 }) } }
 
-const datas = [
-    {
-        label: "Tout", value: "Tout"
-    }, 
-    {label: "Express", value: "express"}, 
-    {label: "Flash Airtel", value: "flash"}, 
-    {label: "Airtel Money", value: "am"}, 
-    {label: "Moov Money", value: "mm"}, 
-    {label: "Les retours", value: "Return"}
-]; 
-
+// Commandes d'un point de vente, ouvertes depuis « Points qui doivent ».
 export default function Details() {
 
-    const {id} = useParams(); 
+    const {id} = useParams();
     const navigate = useNavigate();
-    const [filter, setFilter] = React.useState("Tout"); 
+    const [filter, setFilter] = useState("Tout");
     const {user, token} = useContext(AuthContext);
     const [startAt, setStartAt] = useState(0);
-    const {postFunction} = useFetchFunctions(); 
-    const [amount2, setAmount2] = React.useState(null);
-    const [amount, setAmount] = React.useState(null);
+    const {postFunction} = useFetchFunctions();
+    const [amount2, setAmount2] = useState(null);
+    const [amount, setAmount] = useState(null);
     const [orders, setOrders] = useState([]);
-    const [refresh, setRefresh] = useState(false);
-    const [loading, setLoading] = useState(false);
-    const [load, setLoad] = useState(false);
+    const [loading, setLoading] = useState(true);
     const [middleStartAt, setMiddleStartAt] = useState(null);
+    const overlay = useRef(null);
+    const panel = useRef(null);
+    const listRef = useRef(null);
+    const [flashId, flash] = useFlash();
 
+    const load = (offset, silent) => {
 
-    useEffect(() => {
+        if(!silent) setLoading(true);
 
-      //  console.log("On entend bien");
-    
-        let type; 
-    
-        if(filter === "Airtel Money"){
-    
-            type = "am"
-        }
-    
-        if(filter === "Moov Money"){
-    
-          type = "mm"
-        }
-    
-        if(filter === "Express"){
-    
-          type = "express"
-        }
-    
-        if(filter === "Flash"){
-    
-          type = "flash"
-        }
-    
-       // setStartAt(0); 
-       
-
-    
-        postFunction(GET_ORDER_URL, {type: filter !== "Return" ? filter : null, userStatus: user.status, startAt: 0, retour: filter === "Return" ? true : false,
+        postFunction(GET_ORDER_URL, {type: filter !== "Return" ? filter : null, userStatus: user.status, startAt: offset, retour: filter === "Return",
            _id: id}, token).then((data) => {
-    
+
               if(data && data.status === 0){
-    
-                console.log(data)
-    
                   setOrders(data.orders);
                   setAmount(data.amount);
                   setAmount2(data.amount3)
                   setStartAt(data.startAt);
-                  setLoading(false);
               }
-    
-        }, (err) => {
-    
-            console.log(err)
+
+              setLoading(false);
         })
-    
-      }, [refresh]); 
+    }
 
+    useEffect(() => {
 
-      const handleChange = (e) => {
+        setMiddleStartAt(null);
+        load(0);
 
-        setFilter(e.value); 
-    
-        setTimeout(() => {
-            setRefresh(!refresh); 
-        }, 1000);
-    
-    
-      }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [filter, id]);
 
+    // En direct, uniquement pour les commandes de ce point de vente.
+    useOrdersChanged((payload) => {
 
-      const customStyles = {
-        control: (base) => ({
-          ...base,
-          zIndex: 2,  // Priorité pour le Select
-        }),
-        menu: (base) => ({
-          ...base,
-          zIndex: 3,  // Priorité pour le menu déroulant
-        }),
-        menuPortal: (base) => ({
-          ...base,
-          zIndex: 9999, // S'assurer que le menu est au-dessus de tout
-        }),
-      };
+        load(middleStartAt || 0, true);
+        if(payload && payload._id) flash(payload._id);
 
+    }, (payload) => payload.agent_id === id);
 
-      const handleClick = (text) => {
+    useStagger(listRef, [loading]);
 
-        alert(text); 
- 
-        
- 
+    useLayoutEffect(() => {
+        gsap.fromTo(overlay.current, { opacity: 0 }, { opacity: 1, duration: 0.25 });
+        gsap.fromTo(panel.current, { x: "100%" }, { x: 0, duration: 0.45, ease: "power3.out" });
+    }, []);
+
+    const close = () => {
+        gsap.to(panel.current, { x: "100%", duration: 0.3, ease: "power2.in" });
+        gsap.to(overlay.current, { opacity: 0, duration: 0.3, onComplete: () => navigate(-1) });
+    };
+
+    const handleClick = (text) => {
+
          if(text === "right" && startAt !== null){
- 
              setMiddleStartAt(startAt);
-             setLoading(true);
-
-             postFunction(GET_ORDER_URL, {type: filter, userStatus: user.status, startAt, retour: filter === "Return" ? true : false,
-             _id: id}, token).then((data) => {
-      
-                if(data && data.status === 0){
-      
-                  console.log(data)
-      
-                    setOrders(data.orders);
-                    setAmount(data.amount);
-                    setAmount2(data.amount3)
-                    setStartAt(data.startAt);
-                    setLoading(false);
-                }
-      
-          }, (err) => {
-      
-              console.log(err)
-          })
+             load(startAt);
          }
- 
- 
+
          if(text === "left" && ((startAt === null && middleStartAt) || (startAt && startAt > 10))){
- 
-            
- 
-             setLoading(true);
- 
              setMiddleStartAt(parseInt(middleStartAt) - 10);
-                 
-               
-             postFunction(GET_ORDER_URL, {type: filter, userStatus: user.status, startAt: parseInt(middleStartAt) - 10, retour: filter === "Return" ? true : false,
-             _id: id}, token).then((data) => {
-      
-                if(data && data.status === 0){
-      
-                  console.log(data)
-      
-                    setOrders(data.orders);
-                    setAmount(data.amount);
-                    setAmount2(data.amount3)
-                    setStartAt(data.startAt);
-                    setLoading(false);
-                }
-      
-          }, (err) => {
-      
-              console.log(err)
-          })
+             load(parseInt(middleStartAt) - 10);
          }
- 
-   }
-    
+    }
 
+    const name = orders[0] && orders[0].user_info && orders[0].user_info.name;
 
   return (
-    <div style={{
-       position: "fixed", 
-       top: 0, 
-       left: 0, 
-       width: "100vw", 
-       height: "100vh", 
-       boxSizing: "border-box", 
-       backgroundColor: "rgb(41, 89, 152)", 
-       zIndex: 100, 
-       display: "flex", 
-       
+    <div className="overlay drawer-overlay" style={{ zIndex: 110 }} ref={overlay} onMouseDown={(e) => { if (e.target === overlay.current) close() }}>
+        <div className="drawer" ref={panel}>
 
-    }}>
-        <div style={{
-            height: "100%", 
-            width: "50%", 
-            boxSizing: "border-box", 
-            padding: 30
-        }}>
-            <div style={{cursor: "pointer"}} onClick={() => navigate(-1)  }>
-               <FaChevronLeft size={25} color="#fff" />
+            <div className="dialog-head">
+                <div style={{ flex: 1 }}>
+                    <span className="eyebrow">Point de vente</span>
+                    <h2>{name || "Détails"}</h2>
+                </div>
+                <button className="icon-btn dark" onClick={close} aria-label="Fermer"><IoClose /></button>
             </div>
-        </div>
-        <div style={{
-            height: "100%", 
-            width: "50%", 
-            backgroundColor: "#fff", 
-            padding: 50, 
-            boxSizing: "border-box", 
-            overflowY: "auto", 
-            
-        }}>
-            
-            <div>
-                    <div style={{
-                            marginBottom: 4, 
-                            fontWeight: 500, 
-                            marginTop: 5
 
-                    }}>
-                        Choix du service
-                    </div>
+            <div className="card" style={{ margin: "14px 0" }}>
+                <label className="label" style={{ marginTop: 0 }}>Choix du service</label>
+                <Select {...selectProps} options={SERVICE_FILTERS} onChange={(e) => setFilter(e.value)} defaultValue={SERVICE_FILTERS[0]} />
 
-                    <Select options={datas} styles={customStyles} onChange={(e) => handleChange(e)} defaultValue={datas[0]} menuPortalTarget={document.body} /> 
-
+                <div className="kv total" style={{ marginTop: 14 }}>
+                    <span>Dette</span>
+                    <strong>{formatAmount(amount)} Fcfa{amount2 && amount2 > 0 ? ` − ${formatAmount(amount2)} Fcfa` : ""}</strong>
                 </div>
+            </div>
 
-                <div style={{
-                    paddingTop: 15, 
-                    paddingBottom: 15, 
-                    borderBottom: "1px solid #ccc"
-                }}>
-                <strong>{orders[0] && orders[0].order && orders[0].order.user_info && orders[0].order.user_info.name}</strong>
+            {loading ? <Loading label="Chargement…" /> : orders.length === 0 ? <div className="card empty">Aucune commande.</div> :
+                <div ref={listRef}>
+                    {orders.map((item) => <Item item={item} key={item.order._id} flash={flashId === item.order._id} />)}
                 </div>
-                
-                <div style={{
-                    paddingTop: 15, 
-                    paddingBottom: 15, 
-                    borderBottom: "1px solid #ccc"
-                }}>
-                <strong>Dette:</strong> {amount && amount.toLocaleString('fr-FR')} Fcfa {amount2 && amount2 > 0 && " - " + amount2.toLocaleString("FR-fr")} Fcfa
-                </div>
-
-                {
-                    loading ? <Loading /> : <div>
-
-                {
-                orders.map((item) => {
-
-                    let background; 
-                    let type; 
-                    let status;
-                    
-                    let cursorr = (item.order.status === "return" && !item.order.read || (item.order.read && item.order.rest && item.order.rest > 0 ) ) ? true : false;
-
-                    if(item.order.status === "recovery"){
-
-
-                       background = COLORS.green; 
-                       status = "recouvrée"
-            
-                    }
-            
-            
-                    if(item.order.status === "partial"){
-            
-            
-                        background = "#F08080"; 
-                        status = "recouvrée partiellement"
-
-                        
-                    }
-            
-                    if(item.order.status === "initial" && item.order.read === true){
-            
-            
-                        background = "red"; 
-                        status = "En attente de recouvrement"
-                        
-                    }
-
-                    if(item.order.status === "initial" && item.order.read !== true){
-            
-            
-                        background = "orange"; 
-                        status = "En attente de recouvrement"
-                        
-                    }
-            
-                    if(item.order.status === "order"){
-            
-            
-                        background = "#fff"; 
-                        status = "commande"
-                        
-                    }
-            
-                    if(item.order.status === "return"){
-            
-            
-                        background = "yellow"; 
-                        status = "retour"
-                         
-                     }
-            
-            
-            
-                    if(item.order.type === "am"){
-            
-                            type = "Airtel Money"
-                    }
-            
-                    if(item.order.type === "mm"){
-            
-                        type = "Moov Money";
-                    }
-                    
-                    
-                    if(item.order.type === "flash"){
-            
-                        type = "Flash Airtel";
-                    }
-            
-                    if(item.order.type === "express"){
-            
-                        type = "Express Libertis";
-                    }
-
-                        return <Item item={item} key={item.order._id} type={type} background={background} status={status} cursor={cursorr} onClick={() => {}} />
-                })
             }
-                         </div>
-                }
 
-<div style={{
-                    display: "flex", 
-                    alignItems: "center", 
-                    gap: 20
-                }}>
-                    <div onClick={() => handleClick("left") } style={{
-                        cursor: (startAt <= 10 && startAt !== null) || (startAt === null && !middleStartAt) ? 'auto' : "pointer"
-                    }}>
-                        <HiOutlineArrowLeftStartOnRectangle color={((startAt <= 10 && startAt !== null) || (startAt === null && !middleStartAt)) ? "#bbb" : "red"} size={30} />
-                    </div>
-                    <div  onClick={() => handleClick("right") } style={{
-                        cursor: startAt === null ? "auto" : "pointer"
-                    }}>
-                        <HiOutlineArrowRightOnRectangle color={startAt === null ? "#bbb" : "red"}  size={30} />
-                    </div>
-                </div>
-
+            <Pager startAt={startAt} middleStartAt={middleStartAt} onPrev={() => handleClick("left")} onNext={() => handleClick("right")} />
         </div>
     </div>
   )

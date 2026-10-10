@@ -1,748 +1,196 @@
 import React, { useContext, useEffect, useRef, useState } from 'react'
-import { AuthContext } from '../navigation/AuthProvider'
-import "../css/Dashboard.css"
-import logo from "../assets/images/emoney2.jpg"; 
-import { CiUser } from "react-icons/ci";
-import profileimage from "../assets/images/profile.jpg"
-import { COLORS } from '../constants/theme';
-import { FiLogOut } from "react-icons/fi";
-import { useFetchFunctions } from '../infrasctructures/Functions';
-import airtel from "../assets/images/airtel.png"
-import moov from "../assets/images/moov.png"
-import flash from "../assets/images/flash.png"
-import express from "../assets/images/images.png"
-import { TbReportAnalytics } from "react-icons/tb";
-import { FaChartBar } from "react-icons/fa";
-import gsap from 'gsap';
-import Partners from '../components/Partners';
-import Loading from '../components/Loading';
-import Modal from '../components/Modal';
-import { FcMindMap } from "react-icons/fc";
-import { useNavigate } from 'react-router-dom';
 import Select from 'react-select'
+import { FiSearch } from "react-icons/fi";
+import { AuthContext } from '../navigation/AuthProvider'
+import { useFetchFunctions } from '../infrasctructures/Functions';
+import { GET_RECS_URL, GET_REPORT_URL } from '../infrasctructures/config';
+import { useOrdersChanged } from '../infrasctructures/realtime';
+import { formatAmount } from '../infrasctructures/orders';
+import { useStagger, useFlash } from '../infrasctructures/animations';
+import Loading from '../components/Loading';
 import Item from '../components/Item';
-import { HiOutlineArrowLeftStartOnRectangle } from "react-icons/hi2";
-import { HiOutlineArrowRightOnRectangle } from "react-icons/hi2";
-import { TbCircleCheckFilled } from "react-icons/tb";
-import { TbCircleCheck } from "react-icons/tb";
+import Pager from '../components/Pager';
+
+const selectProps = { classNamePrefix: "rs", menuPortalTarget: document.body, styles: { menuPortal: (base) => ({ ...base, zIndex: 9999 }) } }
+
+// Valeur "name" attendue par /getreports pour chaque service.
+const REPORT_SERVICES = {
+    am: {label: "Airtel Money", value: "Airtel Money"},
+    mm: {label: "Moov Money", value: "Moov Money"},
+    flash: {label: "Flash Airtel", value: "Flash"},
+    express: {label: "Express Libertis", value: "Express"},
+};
+
+const today = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+// "AAAA-MM-JJ" → minuit UTC de ce jour (même valeur qu'avec les anciens champs JJ / MM / AAAA).
+const toUTC = (value) => {
+    const [y, m, d] = value.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1, d));
+};
 
 
+export default function Report() {
 
-//const GET_RECS_URL = "https://emoney-8a55a36f3b9d.herokuapp.com/api/user/getrecs"
-const GET_RECS_URL = "https://ouedy-node.onrender.com/api/user/getrecs"
-//const GET_RECS_URL = "https://emoney1-206c4d0f8346.herokuapp.com/api/user/getrecs"
-
-//const GET_REPORT_URL = "https://emoney-8a55a36f3b9d.herokuapp.com/api/order/getreports"
-//const GET_REPORT_URL = "https://emoney2.glitch.me/api/order/getreports"
-//const GET_REPORT_URL = "https://emoney1-206c4d0f8346.herokuapp.com/api/order/getreports"
-const GET_REPORT_URL = "https://ouedy-node.onrender.com/api/order/getreports"
-
-//https://emoney.onrender.com/
-
-export default function Dashboard() {
-
-    const {user, token} = useContext(AuthContext); 
-    const [isClicked, setIsClicked] = useState(false);
-    const {disconnect, laFonctionGet, postFunction} = useFetchFunctions()
-    const [active, setActive] = useState("report"); 
-    const navigate = useNavigate();
+    const {user, token} = useContext(AuthContext);
+    const {laFonctionGet, postFunction} = useFetchFunctions()
     const [recs, setRecs] = useState([]);
-    const [services, setServices] = useState([]);
     const [orders, setOrders] = useState([]);
     const [startAt, setStartAt] = useState(0);
     const [amount, setAmount] = useState(0);
     const [amount2, setAmount2] = useState(0);
     const [amount3, setAmount3] = useState(0);
     const [amount4, setAmount4] = useState(0);
-    const [service, setService] = useState("Airtel Money"); 
+    const [service, setService] = useState("Airtel Money");
     const [recId, setRecId] = useState(user._id);
-    const [loading, setLoading] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [searching, setSearching] = useState(false);
     const [middleStartAt, setMiddleStartAt] = useState(null);
-    const [day, setDay] = useState('');
-    const [month, setMonth] = useState('');
-    const [year, setYear] = useState('');
-    const monthRef = useRef(null);
-    const yearRef = useRef(null);
-    const currentYear = new Date().getFullYear();
-
-    const [day2, setDay2] = useState('');
-    const [month2, setMonth2] = useState('');
-    const [year2, setYear2] = useState('');
-    const monthRef2 = useRef(null);
-    const yearRef2 = useRef(null);
-    const currentYear2 = new Date().getFullYear();
+    const [day1, setDay1] = useState(today);
+    const [day2, setDay2] = useState(today);
     const [datee, setDatee] = useState(new Date());
     const [datee2, setDatee2] = useState(new Date());
-    const [goToOrders, setGoToOrders] = useState(false);
- 
+    const [goToOrders] = useState(false);
+    const listRef = useRef(null);
+    const [flashId, flash] = useFlash();
 
-    const handleDayChange = (e) => {
-        const value = e.target.value;
-        if (value === '' || (value.length <= 2 && /^\d*$/.test(value))) {
-          if (value === '' || (parseInt(value, 10) >= 0 && parseInt(value, 10) <= 31)) {
-            setDay(value);
-            if (value.length === 2) {
-              monthRef.current.focus(); // Passe automatiquement à l'input du mois
-            }
-          }
-        }
-      };
-    
-      // Gérer la saisie du mois
-      const handleMonthChange = (e) => {
-        const value = e.target.value;
-        if (value === '' || (value.length <= 2 && /^\d*$/.test(value))) {
-          if (value === '' || (parseInt(value, 10) >= 0 && parseInt(value, 10) <= 12)) {
-            setMonth(value);
-            if (value.length === 2) {
-              yearRef.current.focus(); // Passe automatiquement à l'input de l'année
-            }
-          }
-        }
-      };
-    
-      // Gérer la saisie de l'année
-      const handleYearChange = (e) => {
-        const value = e.target.value;
-        if (value === '' || (value.length <= 4 && /^\d*$/.test(value))) {
-          if (value === '' || (parseInt(value, 10) <= currentYear)) {
-            setYear(value);
-          }
-        }
-      };
-
-
-
-      const handleDayChange2 = (e) => {
-        const value = e.target.value;
-        if (value === '' || (value.length <= 2 && /^\d*$/.test(value))) {
-          if (value === '' || (parseInt(value, 10) >= 0 && parseInt(value, 10) <= 31)) {
-            setDay2(value);
-            if (value.length === 2) {
-              monthRef2.current.focus(); // Passe automatiquement à l'input du mois
-            }
-          }
-        }
-      };
-    
-      // Gérer la saisie du mois
-      const handleMonthChange2 = (e) => {
-        const value = e.target.value;
-        if (value === '' || (value.length <= 2 && /^\d*$/.test(value))) {
-          if (value === '' || (parseInt(value, 10) >= 0 && parseInt(value, 10) <= 12)) {
-            setMonth2(value);
-            if (value.length === 2) {
-              yearRef2.current.focus(); // Passe automatiquement à l'input de l'année
-            }
-          }
-        }
-      };
-    
-      // Gérer la saisie de l'année
-      const handleYearChange2 = (e) => {
-        const value = e.target.value;
-        if (value === '' || (value.length <= 4 && /^\d*$/.test(value))) {
-          if (value === '' || (parseInt(value, 10) <= currentYear2)) {
-            setYear2(value);
-          }
-        }
-      };
-
-
-
-  const onActive = (text) => {
-
-        setActive(text);
-
-        if(text === "test"){
-
-            navigate("/test");
-
-        }
-
-        if(text === "profile"){
-
-            navigate("/");
-
-        }
-
-        if(text === "historic"){
-
-            navigate("/historic");
-
-        }
-
-        if(text === "report"){
-
-            navigate("/report");
-
-        }
-  }
-
+    const services = (user.services || []).map(item => REPORT_SERVICES[item]).filter(Boolean);
 
     useEffect(() => {
-
-        
-
-    const lesServices = (user.services.map(item => {
-
-                if(item === "am"){
-
-                    return {label: "Airtel Money", value: "Airtel Money"}
-                }
-
-                if(item === "mm"){
-
-                    return {label: "Moov Money", value: "Moov Money"}
-                }
-
-                if(item === "flash"){
-
-                    return {label: "Flash Airtel", value: "Flash"}
-                }
-
-                if(item === "express"){
-
-                    return {label: "Express Libertis", value: "Express"}
-                }
-        }))
-
-        setServices(lesServices);
 
         laFonctionGet(GET_RECS_URL, token).then((data) => {
 
                 if(data && data.status === 0){
-
-                    const recss = data.recs.map(item => {
-
-                        return {label: item.name, value: item._id}    
-                    })
-                    setRecs([{label: user.name, value: user._id}, ...recss]);
+                    setRecs([{label: user.name, value: user._id}, ...data.recs.map(item => ({label: item.name, value: item._id}))]);
                 }
         })
 
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     },[])
 
+    const load = (offset, {silent, date1 = datee, date2 = datee2} = {}) => {
+
+        if(!silent) setLoading(true);
+
+        return postFunction(GET_REPORT_URL, {date1, date2, _id: recId, name: service, read: goToOrders, startAt: offset}, token).then((data) => {
+
+           if(data && data.status === 0){
+
+                   setOrders(data.orders.map(item => ({order: item, user_info: item.user_info})))
+                   setAmount(data.amount);
+                   setAmount2(data.cash);
+                   setAmount3(data.amount1);
+                   setAmount4(data.amount2);
+                   setStartAt(data.startAt);
+           }
+
+           setLoading(false);
+       })
+    }
 
     useEffect(() => {
 
-       // alert(goToOrders);
+        setMiddleStartAt(null);
+        load(0);
 
-        postFunction(GET_REPORT_URL, {date1: datee, date2: datee2,
-            _id: recId, name: service, read: goToOrders, startAt: 0}, token).then((data) => {
-
-               console.log(data);
-
-           if(data && data.status === 0){
-
-
-               
-                   setOrders(data.orders.map(item => {
-
-                    return {order: item, user_info: item.user_info}
-            }))
-                   //console.log(data.orders); 
-                   setAmount(data.amount); 
-                   setAmount2(data.cash);
-                   setAmount3(data.amount1); 
-                   setAmount4(data.amount2);
-                   setStartAt(data.startAt);
-                  // console.log(data.startAt)
-           }
-
-       })
-
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [recId, service, goToOrders])
 
-    function formatDateToISO(date) {
-        // Utilise la méthode toISOString pour obtenir la date en UTC
-        return date; // Récupère uniquement la partie date
-    }
+    // En direct : recouvrements et remises d'espèces apparaissent sans recharger la page.
+    useOrdersChanged((payload) => {
 
+        load(middleStartAt || 0, {silent: true});
+        if(payload && payload._id) flash(payload._id);
+    });
 
-    const customStyles = {
-        control: (base) => ({
-          ...base,
-          zIndex: 2,  // Priorité pour le Select
-        }),
-        menu: (base) => ({
-          ...base,
-          zIndex: 3,  // Priorité pour le menu déroulant
-        }),
-        menuPortal: (base) => ({
-          ...base,
-          zIndex: 9999, // S'assurer que le menu est au-dessus de tout
-        }),
-      };
-
+    useStagger(listRef, [loading]);
 
       const handleClick = (text) => {
 
-     
-
-        if(text === "right"  && startAt !== null ){
-            setLoading(true);
-
+        if(text === "right" && startAt !== null){
             setMiddleStartAt(startAt);
-
-            postFunction(GET_REPORT_URL, {date1: datee, date2: datee2 ,
-                _id: recId, name: service, startAt, read: goToOrders}, token).then((data) => {
-    
-                  // console.log(data);
-    
-               if(data && data.status === 0){
-    
-    
-                   
-                       setOrders(data.orders.map(item => {
-    
-                        return {order: item, user_info: item.user_info}
-                }))
-                       //console.log(data.orders); 
-                       setAmount(data.amount); 
-                       setAmount2(data.cash);
-                       setAmount3(data.amount1); 
-                       setAmount4(data.amount2);
-                       setStartAt(data.startAt);
-                
-                       setLoading(false);
-                      // console.log(data.startAt)
-               }
-    
-           })
+            load(startAt);
         }
-
 
         if(text === "left" && ((startAt === null && middleStartAt) || (startAt && startAt > 10))){
-            setLoading(true);
-
-                setMiddleStartAt(parseInt(middleStartAt) - 10);
-
-                postFunction(GET_REPORT_URL, {date1: datee, date2: datee2,
-                    _id: recId, name: service, read: goToOrders, startAt : parseInt(middleStartAt) - 10}, token).then((data) => {
-        
-                      // console.log(data);
-        
-                   if(data && data.status === 0){
-        
-        
-                       
-                           setOrders(data.orders.map(item => {
-        
-                            return {order: item, user_info: item.user_info}
-                    }))
-                           //console.log(data.orders); 
-                           setAmount(data.amount); 
-                           setAmount2(data.cash);
-                           setAmount3(data.amount1); 
-                           setAmount4(data.amount2);
-                           setStartAt(data.startAt);
-                           setLoading(false);
-                          // console.log(data.startAt)
-                   }
-        
-               })
-
-
+            setMiddleStartAt(parseInt(middleStartAt) - 10);
+            load(parseInt(middleStartAt) - 10);
         }
-
       }
 
+      const handleSearch = () => {
 
-      function compareDates(date1, date2) {
-        // Extraction des parties de la date en utilisant le format jj/mm/yyyy
-        const [day1, month1, year1] = date1.split('/').map(Number);
-        const [day2, month2, year2] = date2.split('/').map(Number);
-      
-        // Conversion en objets Date (format yyyy-mm-dd)
-        const d1 = new Date(year1, month1 - 1, day1);
-        const d2 = new Date(year2, month2 - 1, day2);
-      
-        // Comparaison des dates
-        return d1 <= d2;
-      }
-      
+        if(!day1 || !day2) return alert("Veuillez renseigner les dates requises");
 
-      const handleClickk = () => {
+        const date1 = toUTC(day1);
+        const date2 = toUTC(day2);
 
-        setIsClicked(true); 
+        if(date1 > date2) return alert("la Date1 doit être inférieure à la Date2");
 
-        if(day && month && year && day2 && month2 && year2){
+        setDatee(date1);
+        setDatee2(date2);
+        setMiddleStartAt(null);
+        setSearching(true);
 
-           // alert(day)
-
-            const date1 = day + "/" + (parseInt(month) +1) + "/" + year; 
-            const date2 = day2 + "/" + (parseInt(month2) + 1) + "/" + year2; 
-
-            if(compareDates(date1, date2)){
-
-                //alert("la date", date1)
-
-                setDatee(new Date(Date.UTC(year, month -1, day)));
-                setDatee2(new Date(Date.UTC(year2, month2 - 1, day2)));
-
-
-        postFunction(GET_REPORT_URL, {date1: (new Date(Date.UTC(year, month -1, day))), date2: (new Date(Date.UTC(year2, month2 - 1, day2))),
-            _id: recId, name: service, startAt: 0, read: goToOrders}, token).then((data) => {
-
-               console.log(data);
-
-           if(data && data.status === 0){
-
-
-               
-                   setOrders(data.orders.map(item => {
-
-                    return {order: item, user_info: item.user_info}
-            }))
-                   //console.log(data.orders); 
-                   setAmount(data.amount); 
-                   setAmount2(data.cash);
-                   setAmount3(data.amount1); 
-                   setAmount4(data.amount2);
-                   setStartAt(data.startAt);
-                  // console.log(data.startAt)
-           }
-
-       })
-
-            }else{
-
-                alert("la Date1 doit être inférieure à la Date2");
-            }
-
-        }else{
-
-            alert("Veuillez renseigner les dates requises")
-        }
-
-        setTimeout(() => {
-            
-            setIsClicked(false);
-
-        }, 300);
-
+        load(0, {date1, date2}).then(() => setSearching(false));
       }
 
 
   return (
-    <div style={{
-        width: "100vw", 
-        height: "100vh", 
-        position: "relative", 
-        boxSizing: "border-box"
-    }}>
-
-
-    <div className='main-dash'>
-
-     
-        <div className='body-dash1'>
+    <div>
+        <div className="page-head">
             <div>
-                <img alt='le logo' src={logo} style={{
-                    height: 100, 
-                    width: 100, 
-                    borderRadius: 20, 
-                    objectFit: "cover"
-                }} />
-            </div>
-            <div className='menu-dash acafad'>
-                <div onClick={() => onActive("profile")}  className={`menu-li ${active === "profile" ? "is-actived" : ""}` }>
-                    <div>
-                        <CiUser />
-                    </div>
-                    <div>
-                        Mon Profil
-                    </div>
-                </div>
-
-                <div  onClick={() => onActive("historic")}  className={`menu-li ${active === "historic" ? "is-actived" : ""}` }>
-                    <div>
-                        <TbReportAnalytics />
-                    </div>
-                    <div>
-                        Historique
-                    </div>
-                </div>
-
-                <div onClick={() => onActive("report")}   className={`menu-li ${active === "report" ? "is-actived" : ""}` }>
-                    <div>
-                        <FaChartBar />
-                    </div>
-                    <div>
-                        Rapport
-                    </div>
-                </div>
-
+                <span className="eyebrow">Comptabilité</span>
+                <h1>Rapport</h1>
             </div>
         </div>
-        <div style={{
-            width: "100%", 
-            height: "100%", 
-            display: "flex", 
-            padding: 20, 
-            boxSizing: "border-box", 
-            gap: 10
-        }} className='body-dash2 acafad'>
 
-            <div style={{
-                width: "50%", 
-                boxSizing: "border-box"
-            }}>
-                <Select styles={customStyles} onChange={(e) => setRecId(e.value)} value={ recs.length > 0 ? {label:recs.filter(item => item.value === recId)[0].label, value : recId} : recs[0] }  defaultValue={recs[0]} menuPortalTarget={document.body} options={recs} />
+        <div className="grid-2">
 
-                <div style={{
-                    marginTop: 10
-                }}>
-                    <Select styles={customStyles} onChange={(e) => setService(e.value)} value={ services.length > 0 ? {label:services.filter(item => item.value === service)[0].label, value : service} : services[0] }  defaultValue={services[0]} menuPortalTarget={document.body} options={services} />
-                </div>
+            <div className="card" style={{ position: "sticky", top: 0 }}>
 
-                <div style={{
-                    marginTop: 10, 
-                    marginLeft: 3, 
-                    paddingBottom: 10, 
-                    borderBottom: "1px solid #bbb"
-                }}>
-                    Montant : <strong> {amount && amount.toLocaleString("FR-fr")} Fcfa </strong>
-                </div>
+                <label className="label" style={{ marginTop: 0 }}>Collaborateur</label>
+                <Select {...selectProps} options={recs} onChange={(e) => setRecId(e.value)} value={recs.find(item => item.value === recId) || null} placeholder="Chargement…" />
 
-                <div style={{
-                    marginTop: 10, 
-                    marginLeft: 3, 
-                    paddingBottom: 10, 
-                    borderBottom: "1px solid #bbb"
-                }}>
-                    Recouvrement Cash : <strong> {amount3 && amount3.toLocaleString("FR-fr")} Fcfa </strong>
-                </div>
+                <label className="label">Service</label>
+                <Select {...selectProps} options={services} onChange={(e) => setService(e.value)} value={services.find(item => item.value === service) || null} placeholder="Choisir un service" />
 
-                <div style={{
-                    marginTop: 10, 
-                    marginLeft: 3, 
-                    paddingBottom: 10, 
-                    borderBottom: "1px solid #bbb"
-                }}>
-                    Retours E-cash : <strong> {amount4 && amount4.toLocaleString("FR-fr")} Fcfa </strong>
-                </div>
-
-                <div style={{
-                    marginTop: 10, 
-                    marginLeft: 3, 
-                    paddingBottom: 10, 
-                    borderBottom: "1px solid #bbb"
-                }}>
-                    Espèces remis : <strong> {amount2 && amount2.toLocaleString("FR-fr")} Fcfa </strong>
-                </div>
-
-                <div style={{
-                    width: "100%", 
-                    marginTop: 10, 
-                    paddingBottom: 20, 
-                    borderBottom: "1px solid #bbb", 
-                    display: "flex", 
-                    alignItems: "center", 
-                    gap: 20
-                }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                     <div>
-                        Date 1 :
+                        <label className="label">Du</label>
+                        <input type="date" className="native-input" value={day1} max={today()} onChange={(e) => setDay1(e.target.value)} />
                     </div>
-                    <div style={{ display: 'flex', gap: '10px', marginTop: 10,  alignItems: "center" }}>
-                            <input
-                            type='text'
-                            value={day}
-                            onChange={handleDayChange}
-                            maxLength={2}
-                            placeholder='JJ'
-                            style={{ width: '30px', height: "30px",  textAlign: 'center' }}
-                            />
-                            <span>/</span>
-                            <input
-                            type='text'
-                            value={month}
-                            onChange={handleMonthChange}
-                            maxLength={2}
-                            placeholder='MM'
-                            ref={monthRef}
-                            style={{ width: '30px', height: "30px", textAlign: 'center' }}
-                            />
-                            <span>/</span>
-                            <input
-                            type='text'
-                            value={year}
-                            onChange={handleYearChange}
-                            maxLength={4}
-                            placeholder='AAAA'
-                            ref={yearRef}
-                            style={{ width: '50px', height: "30px",  textAlign: 'center' }}
-                            />
-                        </div>
-                </div>
-                <div style={{
-                    width: "100%", 
-                    marginTop: 10, 
-                    paddingBottom: 20, 
-                    borderBottom: "1px solid #bbb", 
-                    display: "flex", 
-                    alignItems: "center", 
-                    gap: 20
-                }}>
                     <div>
-                        Date 2 : 
+                        <label className="label">Au</label>
+                        <input type="date" className="native-input" value={day2} max={today()} onChange={(e) => setDay2(e.target.value)} />
                     </div>
-                    
-                    <div style={{ display: 'flex', gap: '10px', marginTop: 10,  alignItems: "center" }}>
-                            <input
-                            type='text'
-                            value={day2}
-                            onChange={handleDayChange2}
-                            maxLength={2}
-                            placeholder='JJ'
-                            style={{ width: '30px', height: "30px",  textAlign: 'center' }}
-                            />
-                            <span>/</span>
-                            <input
-                            type='text'
-                            value={month2}
-                            onChange={handleMonthChange2}
-                            maxLength={2}
-                            placeholder='MM'
-                            ref={monthRef2}
-                            style={{ width: '30px', height: "30px", textAlign: 'center' }}
-                            />
-                            <span>/</span>
-                            <input
-                            type='text'
-                            value={year2}
-                            onChange={handleYearChange2}
-                            maxLength={4}
-                            placeholder='AAAA'
-                            ref={yearRef2}
-                            style={{ width: '50px', height: "30px",  textAlign: 'center' }}
-                            />
-                        </div>
-                   
                 </div>
-                <div className={`button ${isClicked ? "clicked" : ""}`} onClick={handleClickk} style={{
-                    marginTop: 15, 
-                    width: "100%", 
-                  
-                    boxShadow: "rgba(100, 100, 111, 0.2) 0px 7px 29px 0px"
-                }}>
-                    Rechercher
+
+                <button className="btn btn-primary btn-block" style={{ marginTop: 16 }} onClick={handleSearch} disabled={searching}>
+                    {searching ? <span className="btn-spinner" /> : <FiSearch />} Rechercher
+                </button>
+
+                <div style={{ marginTop: 14 }}>
+                    <div className="kv"><span>Montant</span><strong>{formatAmount(amount)} Fcfa</strong></div>
+                    <div className="kv"><span>Recouvrement cash</span><strong>{formatAmount(amount3)} Fcfa</strong></div>
+                    <div className="kv"><span>Retours e-cash</span><strong>{formatAmount(amount4)} Fcfa</strong></div>
+                    <div className="kv"><span>Espèces remises</span><strong>{formatAmount(amount2)} Fcfa</strong></div>
                 </div>
             </div>
 
-            <div style={{
-                width: "50%", 
-                padding: 15, 
-                boxSizing: "border-box", 
-                overflowY:"auto"
-            }}>
-
-
-{
-                    loading ? <Loading /> : <div>
-
-{
-                orders.map((item) => {
-
-                    let background; 
-                    let type; 
-                    let status;
-
-                    if(item.order.status === "recovery"){
-
-
-                       background = COLORS.green; 
-                       status = "recouvrée"
-            
-                    }
-            
-            
-                    if(item.order.status === "partial"){
-            
-            
-                        background = "#F08080"; 
-                        status = "recouvrée partiellement"
-
-                        
-                    }
-            
-                    if(item.order.status === "initial" && item.order.read === true){
-            
-            
-                        background = "red"; 
-                        status = "En attente de recouvrement"
-                        
-                    }
-
-                    if(item.order.status === "initial" && item.order.read !== true){
-            
-            
-                        background = "orange"; 
-                        status = "En attente de recouvrement"
-                        
-                    }
-            
-                    if(item.order.status === "order"){
-            
-            
-                        background = "#fff"; 
-                        status = "commande"
-                        
-                    }
-            
-
-            
-            
-                    if(item.order.type === "am"){
-            
-                            type = "Airtel Money"
-                    }
-            
-                    if(item.order.type === "mm"){
-            
-                        type = "Moov Money";
-                    }
-                    
-                    
-                    if(item.order.type === "flash"){
-            
-                        type = "Flash Airtel";
-                    }
-            
-                    if(item.order.type === "express"){
-            
-                        type = "Express Libertis";
-                    }
-
-                        return <Item item={item} key={item.order._id} recId={recId} type={type} background={background} status={status}   />
-                })
-            }
-
-                        </div>
+            <div>
+                {loading ? <Loading label="Chargement du rapport…" /> : orders.length === 0 ? <div className="card empty">Aucune opération sur cette période.</div> :
+                    <div ref={listRef}>
+                        {orders.map((item) => <Item item={item} key={item.order._id} recId={recId} flash={flashId === item.order._id} />)}
+                    </div>
                 }
-            <div style={{
-                    display: "flex", 
-                    alignItems: "center", 
-                    gap: 20
-                }}>
-                    <div onClick={() => handleClick("left") } style={{
-                        cursor: (startAt <= 10 && startAt !== null) || (startAt === null && !middleStartAt) ? 'auto' : "pointer"
-                    }}>
-                        <HiOutlineArrowLeftStartOnRectangle color={((startAt <= 10 && startAt !== null) || (startAt === null && !middleStartAt)) ? "#bbb" : "red"} size={30} />
-                    </div>
-                    <div  onClick={() => handleClick("right") } style={{
-                        cursor: startAt === null ? "auto" : "pointer"
-                    }}>
-                        <HiOutlineArrowRightOnRectangle color={startAt === null ? "#bbb" : "red"}  size={30} />
-                    </div>
-                </div>
 
+                <Pager startAt={startAt} middleStartAt={middleStartAt} onPrev={() => handleClick("left")} onNext={() => handleClick("right")} />
             </div>
-           
         </div>
     </div>
-        
-</div>
   )
 }

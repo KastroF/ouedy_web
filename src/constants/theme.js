@@ -1,3 +1,25 @@
+import airtel from "../assets/images/airtel.png"
+import moov from "../assets/images/moov.jpg"
+import flash from "../assets/images/flash.png"
+import express from "../assets/images/images.png"
+
+// Les quatre services : numéro et solde portent le même préfixe dans le profil (amPhone / amBalance…).
+export const SERVICES = [
+    { key: "am", label: "Airtel Money", phone: "amPhone", balance: "amBalance", logo: airtel },
+    { key: "mm", label: "Moov Money", phone: "mmPhone", balance: "mmBalance", logo: moov },
+    { key: "flash", label: "Flash Airtel", phone: "flashPhone", balance: "flashBalance", logo: flash },
+    { key: "express", label: "Express Libertis", phone: "expressPhone", balance: "expressBalance", logo: express },
+]
+
+// Filtres de l'historique : la valeur est envoyée telle quelle au serveur ("Return" = les retours).
+export const SERVICE_FILTERS = [
+    {label: "Tout", value: "Tout"},
+    {label: "Express", value: "express"},
+    {label: "Flash Airtel", value: "flash"},
+    {label: "Airtel Money", value: "am"},
+    {label: "Moov Money", value: "mm"},
+    {label: "Les retours", value: "Return"}
+];
 
 export const COLORS = {
     primary: "rgb(41, 89, 152)", 

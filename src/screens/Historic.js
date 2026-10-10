@@ -1,718 +1,298 @@
-import React, {useState, useEffect, useContext} from 'react'
+import React, { useState, useEffect, useContext, useRef } from 'react'
 import { Outlet, useNavigate } from 'react-router-dom';
-import logo from "../assets/images/emoney2.jpg"; 
-import { CiUser } from "react-icons/ci";
-import { COLORS } from '../constants/theme';
+import Select from "react-select"
+import { FiList } from "react-icons/fi";
+import { IoClose } from "react-icons/io5";
+import gsap from 'gsap';
 import { useFetchFunctions } from '../infrasctructures/Functions';
-import { TbReportAnalytics } from "react-icons/tb";
-import { FaChartBar } from "react-icons/fa";
+import { GET_ORDER_URL, ADD_CASH_URL, GET_PENDING_URL, GET_LIST_URL } from '../infrasctructures/config';
+import { useOrdersChanged } from '../infrasctructures/realtime';
+import { isCashable, formatAmount } from '../infrasctructures/orders';
+import { AuthContext } from '../navigation/AuthProvider';
 import Loading from '../components/Loading';
 import Modal from '../components/Modal';
-import { AuthContext } from '../navigation/AuthProvider';
 import Item from '../components/Item';
-import Select from "react-select"
-import { TbCircleCheckFilled } from "react-icons/tb";
-import { TbCircleCheck } from "react-icons/tb";
-import { HiOutlineArrowLeftStartOnRectangle } from "react-icons/hi2";
-import { HiOutlineArrowRightOnRectangle } from "react-icons/hi2";
-import { FaChevronLeft } from "react-icons/fa";
+import Pager from '../components/Pager';
+import { useStagger, useFlash } from '../infrasctructures/animations';
+import { SERVICE_FILTERS } from '../constants/theme';
 
-
-//https://emoney1-206c4d0f8346.herokuapp.com/
-
-//const GET_ORDER_URL = "https://emoney1-206c4d0f8346.herokuapp.com/api/order/getorders"
-//const GET_ORDER_URL = "https://emoney-8a55a36f3b9d.herokuapp.com/api/order/getorders"
-
-//const GET_ORDER_URL = "https://emoney2.glitch.me/api/order/getorders"
-const GET_ORDER_URL = "https://ouedy-node.onrender.com/api/order/getorders"
-
-//const ADD_CASH_URL = "https://emoney1-206c4d0f8346.herokuapp.com/api/cash/addcash"
-const ADD_CASH_URL = "https://ouedy-node.onrender.com/api/cash/addcash"
-//const ADD_CASH_URL = "https://emoney-8a55a36f3b9d.herokuapp.com/api/cash/addcash"
-
-//const GET_PENDING_URL = "https://emoney1-206c4d0f8346.herokuapp.com/api/order/getpendingreturns"
-const GET_PENDING_URL = "https://ouedy-node.onrender.com/api/order/getpendingreturns"
-//const GET_PENDING_URL = "https://emoney2.glitch.me/api/order/getpendingreturns"
-
-
-//const GET_LIST_URL = "https://emoney1-206c4d0f8346.herokuapp.com/api/order/getlist2"
-const GET_LIST_URL = "https://ouedy-node.onrender.com/api/order/getlist2"
-//const GET_LIST_URL = "https://emoney.onrender.com/api/order/getlist2"
-
-const GET_NEW_REPORT_URL = "https://ouedy-node.onrender.com/api/order/getnewreportt";
-
-const datas = [
-    {
-        label: "Tout", value: "Tout"
-    }, 
-    {label: "Express", value: "express"}, 
-    {label: "Flash Airtel", value: "flash"}, 
-    {label: "Airtel Money", value: "am"}, 
-    {label: "Moov Money", value: "mm"}, 
-    {label: "Les retours", value: "Return"}
-]; 
+const selectProps = { classNamePrefix: "rs", menuPortalTarget: document.body, styles: { menuPortal: (base) => ({ ...base, zIndex: 9999 }) } }
 
 
 export default function Historic() {
 
-    const [active, setActive] = useState("historic"); 
     const navigate = useNavigate();
-    const {token, user} = useContext(AuthContext); 
-    const {laFonctionGet, postFunction} = useFetchFunctions(); 
-    const [orders, setOrders] = useState([]); 
+    const {token, user} = useContext(AuthContext);
+    const {postFunction} = useFetchFunctions();
+    const [orders, setOrders] = useState([]);
     const [goToOrders, setGoToOrders] = useState(false);
-    const [startAt, setStartAt] = useState(0); 
-    const [type, setType] = useState("Tout"); 
+    const [startAt, setStartAt] = useState(0);
+    const [type, setType] = useState("Tout");
     const [amount2, setAmount2] = useState(0);
     const [refresh, setRefresh] = useState(false);
-    const [loading, setLoading] = useState(false);
-    const [modalVisible, setModalVisible] = useState(false);
-    const [currentItem, setCurrentItem] = useState({});
-    const [load, setLoad] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [currentItem, setCurrentItem] = useState(null);
     const [middleStartAt, setMiddleStartAt] = useState(null);
     const [sum, setSum] = useState(0);
     const [summ, setSumm] = useState(null);
-    const [isClicked, setIsClicked] = useState(false);
-    const [viewList, setViewList] = useState(false); 
-    const [list, setList] = useState([]); 
+    const [viewList, setViewList] = useState(false);
+    const [list, setList] = useState([]);
     const [loadList, setLoadList] = useState(false);
     const [final, setFinal] = useState([]);
-    const [readsOnly, setReadsOnly] = useState(false); 
-    
+    const [readsOnly, setReadsOnly] = useState(false);
+    const listRef = useRef(null);
+    const [flashId, flash] = useFlash();
 
+    // Corps de la requête : identique pour la première page et la pagination.
+    const query = (offset) => ({type: type === "Return" ? "Tout" : type, goToOrders, readsOnly, retour: type === "Return", startAt: offset, userStatus: user.status});
 
+    // Première page + totaux (comme l'ancien chargement initial).
+    const loadFirstPage = (silent) => {
 
+        if(!silent) setLoading(true);
 
-    const onActive = (text) => {
+        postFunction(GET_ORDER_URL, query(0), token).then((data) => {
 
-        setActive(text);
+            if(data && data.status === 0){
 
-        if(text === "profile"){
-
-            navigate("/");
-
-        }
-
-        if(text === "test"){
-
-            navigate("/test");
-
-        }
-
-        if(text === "historic"){
-
-            navigate("/historic");
-
-        }
-
-        if(text === "report"){
-
-            navigate("/report");
-
-        }
-  }
-
-  useEffect(() => {
-
-  
-    postFunction(GET_ORDER_URL, {type: type === "Return" ? "Tout" : type, goToOrders, readsOnly, retour: type === "Return" ? true: false, startAt: 0, userStatus: user.status   }, token).then((data) => {
-
-
-        console.log(data);
-        if(data && data.status === 0){
-
-                setStartAt(data.startAt); 
+                setStartAt(data.startAt);
                 setOrders(data.orders);
                 setAmount2(data.amount2);
                 setFinal(data.final);
 
-                let summm = 0; 
-                let rest = 0; 
+                let summm = 0;
+                let rest = 0;
                 for(let i of data.final){
-
-                    summm += i.sum; 
+                    summm += i.sum;
                     rest += i.retours;
                 }
 
                 setSumm(parseInt(summm) - parseInt(rest))
-                setLoading(false);
-        } 
+            }
 
-    })
+            setLoading(false);
+        })
 
-    postFunction(GET_PENDING_URL, {status: user.status, web: true}, token).then((data) => {
+        postFunction(GET_PENDING_URL, {status: user.status, web: true}, token).then((data) => {
 
-        console.log(data);
+            if(data && data.status === 0){
+                setSum(data.sum);
+            }
+        })
+    }
 
-        if(data && data.status === 0){
+    // Une page donnée (boutons précédent / suivant).
+    const loadPage = (offset, silent) => {
 
-            setSum(data.sum);
+        if(!silent) setLoading(true);
 
-        }
-    })
+        postFunction(GET_ORDER_URL, query(offset), token).then((data) => {
 
+            if(data && data.status === 0){
+                setStartAt(data.startAt);
+                setOrders(data.orders);
+                setAmount2(data.amount2);
+            }
+
+            setLoading(false);
+        })
+    }
+
+  useEffect(() => {
+
+    setMiddleStartAt(null);
+    loadFirstPage(false);
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refresh])
+
+  // En direct : une commande a changé quelque part dans le réseau, on recharge la page affichée sans clignoter.
+  useOrdersChanged((payload) => {
+
+        if(middleStartAt){
+
+            loadPage(middleStartAt, true);
+            postFunction(GET_PENDING_URL, {status: user.status, web: true}, token).then((data) => {
+                if(data && data.status === 0) setSum(data.sum);
+            })
+
+        }else{
+
+            loadFirstPage(true);
+        }
+
+        if(payload && payload._id) flash(payload._id);
+  });
+
+  useStagger(listRef, [loading]);
 
   const handleChange = (e) => {
 
-    setType(e.value); 
-
-    setTimeout(() => {
-        setRefresh(!refresh); 
-    }, 1000);
-
-
+    setType(e.value);
+    setRefresh(r => !r);
   }
 
-  const customStyles = {
-    control: (base) => ({
-      ...base,
-      zIndex: 2,  // Priorité pour le Select
-    }),
-    menu: (base) => ({
-      ...base,
-      zIndex: 3,  // Priorité pour le menu déroulant
-    }),
-    menuPortal: (base) => ({
-      ...base,
-      zIndex: 9999, // S'assurer que le menu est au-dessus de tout
-    }),
-  };
-
   const handleClick = (text) => {
-
-       // alert(text); 
-
-       
 
         if(text === "right" && startAt !== null){
 
             setMiddleStartAt(startAt);
-            setLoading(true);
-
-            postFunction(GET_ORDER_URL, {type: type === "Return" ? "Tout" : type, goToOrders, readsOnly, retour: type === "Return" ? true: false, startAt, userStatus: user.status   }, token).then((data) => {
-
-
-                if(data && data.status === 0){
-        
-                        setStartAt(data.startAt); 
-                        setOrders(data.orders);
-                        setAmount2(data.amount2);
-                        setLoading(false);
-                } 
-        
-            })
+            loadPage(startAt);
         }
-
 
         if(text === "left" && ((startAt === null && middleStartAt) || (startAt && startAt > 10))){
 
-           
-
-            setLoading(true);
-
             setMiddleStartAt(parseInt(middleStartAt) - 10);
-                
-              
-
-                postFunction(GET_ORDER_URL, {type: type === "Return" ? "Tout" : type, goToOrders, readsOnly, retour: type === "Return" ? true: false, startAt: parseInt(middleStartAt) - 10, userStatus: user.status   }, token).then((data) => {
-
-
-                    if(data && data.status === 0){
-            
-                            setStartAt(data.startAt); 
-                            setOrders(data.orders);
-                            setAmount2(data.amount2);
-                            setLoading(false);
-                    } 
-            
-                })
-        }
-
-  }
-
-
-  const handleClick2 = (text, item) => {
-
-        if(text){
-
-            setCurrentItem(item);
-            setModalVisible(true);
+            loadPage(parseInt(middleStartAt) - 10);
         }
   }
 
+  // Remise d'espèces : renvoie true / false à la fenêtre qui attend la réponse.
   const handleClick3 = (text, gain) => {
 
-    //alert(text._id+" "+gain); 
+    return postFunction(ADD_CASH_URL, {_id: text._id, amount: parseInt(gain)}, token).then((data) => {
 
-    postFunction(ADD_CASH_URL, {_id: text._id, amount: parseInt(gain)}, token).then((data) => {
+            if(!(data && data.status === 0)) return false;
 
-            if(data && data.status === 0){
+            setOrders(old => old.map(item => {
 
-            
-                console.log(data);
+                if(item.order._id !== text._id) return item;
 
-                     const orderrs =  orders.map(item => {
+                const item2 = {...item.order};
 
-                                if(item.order._id === text._id){
+                item2.amount = item2.rest && item2.rest > 0 ? item2.amount : parseInt(item2.amount) - parseInt(gain)
+                item2.rest = item2.rest && item2.rest > 0 ? parseInt(item2.rest) - parseInt(gain) : 0;
+                item2.message = data.message;
 
-                                    const item2 = item.order; 
+                return {...item, order: item2};
+            }));
 
-                                          item2.amount  = item2.rest && item2.rest > 0 ? item2.amount : parseInt(item2.amount) - parseInt(gain)
-                                          item2.rest  = item2.rest && item2.rest > 0 ?  parseInt(item2.rest) - parseInt(gain) : 0; 
-                                          item2.message = data.message;
-
-                                          item.order = item2; 
-
-                                          return item; 
-                                
-                                }else{
-
-                                    return item
-                                }
-                        })
-
-
-                        setOrders(orderrs);
-             
-
-                setTimeout(() => {
-                    
-                    setModalVisible(false);
-                    setLoad(!load);
-
-
-                }, 2000);
-
-            }
+            return true;
     })
-
-
-    
   }
 
 
-  const handleClick4 = () => {
+  const openList = () => {
 
-    setIsClicked(true); 
-
+    setViewList(true);
     setLoadList(true);
 
     postFunction(GET_LIST_URL, {status: user.status}, token).then((data) => {
 
-        if(data && data.status === 0){
-
-                console.log(data.list); 
-                setList(data.list);
-                setLoadList(false);
-        }
-
-    },(err) => {
-
-        console.log(err)
         setLoadList(false);
+
+        if(data && data.status === 0){
+            setList(data.list);
+        }
     })
-
-    setTimeout(() => {
-        setIsClicked(false);
-        setViewList(true);
-    }, 300);
-
   }
 
-
-  
     return (
+    <div>
+        <Modal visible={!!currentItem} mode="return" item={currentItem} onClose={() => setCurrentItem(null)} onCash={handleClick3} />
 
-    <div >
-        <div className='main-dash'>
-    
-        <Modal visible={modalVisible} status="return" item={currentItem} load={load} dismiss={() => setModalVisible(false)} onClick={(text, text2) => handleClick3(text, text2) } />
-         
-         {
-            viewList && <div style={{
-                width: "100%", 
-                height: "100%", 
-                backgroundColor: "rgba(0,0,0,0.3)", 
-                position: "absolute", 
-                zIndex: 100, 
-                padding: 20, 
-                display: "flex", 
-                flexDirection: "row", 
-                justifyContent: "center"
-            }} >
+        {viewList && <DebtDrawer list={list} loading={loadList} onClose={() => setViewList(false)} onPick={(id) => navigate(`details/${id}`)} />}
 
-                <div style={{
-                    height: "100%", 
-                    width: "40%", 
-                    backgroundColor: "#fff", 
-                    borderRadius: 10, 
-                    padding: 20, 
-                    overflowY: "auto"
-                }} >
-
-                    <div onClick={() => setViewList(false) } style={{
-                        cursor: "pointer"
-                    }}>
-                        <FaChevronLeft size={25} />
-                    </div>
-
-                    <div className='acafad' style={{
-                        marginTop: 15, 
-                        fontWeight: "bold", 
-                        fontSize: 20
-                    }}>
-                        Liste des points qui doivent
-                    </div>
-
-                    { loadList ? <Loading width={true} /> : <div style={{
-                        marginTop: 20
-                    }}>
-                        {
-                            list.map((item, index) => {
-
-                                return(
-                                    
-                                    <div onClick={() => navigate(`details/${item.id}`) } key={item.id} style={{
-                                        display: "flex", 
-                                        cursor: "pointer",
-                                        alignItems: "center", 
-                                        justifyContent: "space-between", 
-                                        flexDirection: "row", 
-                                        padding: "15px 0", 
-                                        borderBottom: "1px solid #bbb"
-                                    }}>
-                                        <div>
-                                        {index + 1}. {item.name}
-                                        </div>
-
-                                        <div >
-                                            {item.sum.toLocaleString("FR-fr")} Fcfa
-                                        </div>
-                                    </div>
-                                )
-                            })
-                        }
-                    </div> }
-
-                </div>
-
-                </div>
-         }
-        <div className='body-dash1'>
+        <div className="page-head">
             <div>
-                <img alt='le logo' src={logo} style={{
-                    height: 100, 
-                    width: 100, 
-                    borderRadius:20, 
-                    objectFit: "cover"
-                }} />
+                <span className="eyebrow">Suivi</span>
+                <h1>Historique des commandes</h1>
             </div>
-            <div className='menu-dash acafad'>
-                <div onClick={() => onActive("profile")}  className={`menu-li ${active === "profile" ? "is-actived" : ""}` }>
-                    <div>
-                        <CiUser />
-                    </div>
-                    <div>
-                        Mon Profil
-                    </div>
-                </div>
-    
-                <div  onClick={() => onActive("historic")}  className={`menu-li ${active === "historic" ? "is-actived" : ""}` }>
-                    <div>
-                        <TbReportAnalytics />
-                    </div>
-                    <div>
-                        Historique
-                    </div>
-                </div>
-    
-                <div onClick={() => onActive("report")}   className={`menu-li ${active === "report" ? "is-actived" : ""}` }>
-                    <div>
-                        <FaChartBar />
-                    </div>
-                    <div>
-                        Rapport
-                    </div>
-                </div>
-
-            </div>
+            <button className="btn btn-ghost" onClick={openList}><FiList /> Points qui doivent</button>
         </div>
-    
-        <div style={{padding: 20, display: "flex", gap: 20}} className='body-dash2 acafad'>
-            <div className='' style={{
-                height: "100%", 
-                width: "50%", 
-                
-            }}>
-                <div style={{
-                    fontWeight: 800
-                }}>
-                    Historique des commandes
-                </div>
-                <div onClick={handleClick4} className={isClicked ? "clickedd" : ""}  style={{
-                    fontWeight: 800, 
-                    marginTop: 10, 
-                    color: "rgb(41, 89, 152)", 
-                    cursor: "pointer"
-                }}>
-                   Liste
-                </div>
-                <div>
-                    <div style={{
-                            marginBottom: 4, 
-                            fontWeight: 500, 
-                            marginTop: 5
 
-                    }}>
-                        Choix du service
-                    </div>
+        <div className="grid-2">
 
-                    <Select options={datas} styles={customStyles} onChange={(e) => handleChange(e)} defaultValue={datas[0]} menuPortalTarget={document.body} /> 
+            <div className="card" style={{ position: "sticky", top: 0 }}>
 
-                </div>
-                <div style={{
-                    display: "flex", 
-                    alignItems: "center", 
-                    justifyContent: "space-between", 
-                    marginTop: 10, 
-                    color: "rgb(41, 89, 152)", 
-                    paddingBottom: 5, 
-                    borderBottom: "1px solid black"
-                }} >
-                    <div style={{
-                        fontWeight: 800, 
-                        fontSize: 20
-                    }}>
-                        {goToOrders ? "Les commandes non recouvrées" : "Recouvrées et non recouvrées"}
-                    </div>
-                    <div onClick={() => {setGoToOrders(!goToOrders); setRefresh(!refresh); } } style={{
-                        cursor: "pointer"
-                    }}>
-                        {goToOrders ? <TbCircleCheckFilled size={30} /> : <TbCircleCheck size={30} />}
-                    </div>
-                    
-                </div>
-                <div style={{
-                    display: "flex", 
-                    alignItems: "center", 
-                    justifyContent: "space-between", 
-                    marginTop: 10, 
-                    color: "rgb(41, 89, 152)", 
-                    paddingBottom: 5, 
-                    borderBottom: "1px solid black"
-                }} >
-                    <div style={{
-                        fontWeight: 300, 
-                        fontSize: 16
-                    }}>
-                        {readsOnly ? "Les commandes non confirmées" : "Toutes les commandes"}
-                    </div>
-                    <div onClick={() => {setReadsOnly(!readsOnly); setRefresh(!refresh)} } style={{
-                        cursor: "pointer"
-                    }}>
-                        {readsOnly ? <TbCircleCheckFilled size={30} /> : <TbCircleCheck size={30} />}
-                    </div>
-                    
-                </div>
-                <div style={{
-                         display: "flex", 
-                         alignItems: "center", 
-                         justifyContent: "space-between", 
-                         marginTop: 10, 
-                         paddingBottom: 10,  
-                         borderBottom: "1px solid black"
-                    }}>
-                        <div>
-                            Gains Non recouvrés : <strong> {amount2 && amount2.toLocaleString("FR-fr")} Fcfa </strong>
+                <label className="label" style={{ marginTop: 0 }}>Choix du service</label>
+                <Select {...selectProps} options={SERVICE_FILTERS} onChange={handleChange} defaultValue={SERVICE_FILTERS[0]} />
+
+                <button className={`toggle ${goToOrders ? "is-on" : ""}`} onClick={() => {setGoToOrders(!goToOrders); setRefresh(r => !r); }}>
+                    <span>
+                        <strong>{goToOrders ? "Les commandes non recouvrées" : "Recouvrées et non recouvrées"}</strong>
+                        <small>N'afficher que les non recouvrées</small>
+                    </span>
+                    <span className="switch" />
+                </button>
+
+                <button className={`toggle ${readsOnly ? "is-on" : ""}`} onClick={() => {setReadsOnly(!readsOnly); setRefresh(r => !r)}}>
+                    <span>
+                        <strong>{readsOnly ? "Les commandes non confirmées" : "Toutes les commandes"}</strong>
+                        <small>N'afficher que les non confirmées</small>
+                    </span>
+                    <span className="switch" />
+                </button>
+
+                <div style={{ marginTop: 14 }}>
+                    <div className="kv"><span>Gains non recouvrés</span><strong>{formatAmount(amount2)} Fcfa</strong></div>
+                    <div className="kv"><span>Espèces non remises</span><strong>{formatAmount(sum)} Fcfa</strong></div>
+
+                    {final.map((item) => (
+                        <div className="kv" key={item.id}>
+                            <span><b style={{ color: "var(--text)" }}>{item.name}</b></span>
+                            <strong>{formatAmount(item.sum)} − {formatAmount(item.retours)} Fcfa</strong>
                         </div>
-                        <div>
+                    ))}
 
-                        </div>
-                    </div>
-
-                    <div style={{
-                         display: "flex", 
-                         alignItems: "center", 
-                         justifyContent: "space-between", 
-                         marginTop: 10, 
-                         paddingBottom: 10,  
-                         borderBottom: "1px solid black"
-                    }}>
-                        <div>
-                            Espèces non remis : <strong> {sum && sum.toLocaleString("FR-fr")} Fcfa </strong>
-                        </div>
-                        <div>
-
-                        </div>
-                    </div>
-
-                    {
-                        final.map((item) => {
-
-                                return(
-                                    <div key={item.id} style={{
-                                        display: "flex", 
-                                        alignItems: "center", 
-                                        justifyContent: "space-between", 
-                                        marginTop: 10, 
-                                        paddingBottom: 10,  
-                                        borderBottom: "1px solid black"
-                                   }}>
-                                       <div>
-                                           <strong> {item.name} </strong> : {item.sum.toLocaleString("FR-fr")} Fcfa -  {item.retours && item.retours.toLocaleString("FR-fr")} Fcfa
-                                       </div>
-                                       <div>
-               
-                                       </div>
-                                   </div>
-                                )
-                        })
-                    }
-
-                    {
-                        final.length > 0 &&   <div  style={{
-                            display: "flex", 
-                            alignItems: "center", 
-                            justifyContent: "space-between", 
-                            marginTop: 10, 
-                            paddingBottom: 10,  
-                            borderBottom: "1px solid black"
-                       }}>
-
-                           <strong>Total :</strong>  {summ && summ.toLocaleString("FR-fr")} Fcfa
-            
-                        </div>  
-                    }
+                    {final.length > 0 && <div className="kv total"><span>Total</span><strong>{formatAmount(summ)} Fcfa</strong></div>}
+                </div>
             </div>
 
-          
-
-            <div style={{
-                overflow: "auto", 
-                display: "flex", 
-                alignItems: "center", 
-                flexDirection: "column", 
-                boxSizing: "border-box", 
-                width: "50%",
-                padding: 20
-                
-            }}>
-
-                {
-                    loading ? <Loading /> : <div>
-
-{
-                orders.map((item) => {
-
-                    let background; 
-                    let type; 
-                    let status;
-                    
-                    let cursorr = (item.order.status === "return" && !item.order.read || (item.order.read && item.order.rest && item.order.rest > 0 ) ) ? true : false;
-
-                    if(item.order.status === "recovery"){
-
-
-                       background = COLORS.green; 
-                       status = "recouvrée"
-            
-                    }
-            
-            
-                    if(item.order.status === "partial"){
-            
-            
-                        background = "#F08080"; 
-                        status = "recouvrée partiellement"
-
-                        
-                    }
-            
-                    if(item.order.status === "initial" && item.order.read === true){
-            
-            
-                        background = "red"; 
-                        status = "En attente de recouvrement"
-                        
-                    }
-
-                    if(item.order.status === "initial" && item.order.read !== true){
-            
-            
-                        background = "orange"; 
-                        status = "En attente de recouvrement"
-                        
-                    }
-            
-                    if(item.order.status === "order"){
-            
-            
-                        background = "#fff"; 
-                        status = "commande"
-                        
-                    }
-            
-                    if(item.order.status === "return"){
-            
-            
-                        background = "yellow"; 
-                        status = "retour"
-                         
-                     }
-            
-            
-            
-                    if(item.order.type === "am"){
-            
-                            type = "Airtel Money"
-                    }
-            
-                    if(item.order.type === "mm"){
-            
-                        type = "Moov Money";
-                    }
-                    
-                    
-                    if(item.order.type === "flash"){
-            
-                        type = "Flash Airtel";
-                    }
-            
-                    if(item.order.type === "express"){
-            
-                        type = "Express Libertis";
-                    }
-
-                        return <Item item={item} key={item.order._id} type={type} background={background} status={status} cursor={cursorr} onClick={() => handleClick2(cursorr, item.order)} />
-                })
-            }
-
-                        </div>
+            <div>
+                {loading ? <Loading label="Chargement des commandes…" /> : orders.length === 0 ? <div className="card empty">Aucune commande pour ces filtres.</div> :
+                    <div ref={listRef}>
+                        {orders.map((item) => {
+                            const clickable = isCashable(item.order);
+                            return <Item item={item} key={item.order._id} clickable={clickable} flash={flashId === item.order._id} onClick={() => setCurrentItem(item.order)} />
+                        })}
+                    </div>
                 }
-            <div style={{
-                    display: "flex", 
-                    alignItems: "center", 
-                    gap: 20
-                }}>
-                    <div onClick={() => handleClick("left") } style={{
-                        cursor: (startAt <= 10 && startAt !== null) || (startAt === null && !middleStartAt) ? 'auto' : "pointer"
-                    }}>
-                        <HiOutlineArrowLeftStartOnRectangle color={((startAt <= 10 && startAt !== null) || (startAt === null && !middleStartAt)) ? "#bbb" : "red"} size={30} />
-                    </div>
-                    <div  onClick={() => handleClick("right") } style={{
-                        cursor: startAt === null ? "auto" : "pointer"
-                    }}>
-                        <HiOutlineArrowRightOnRectangle color={startAt === null ? "#bbb" : "red"}  size={30} />
-                    </div>
-                </div>
-                  
-                
+
+                <Pager startAt={startAt} middleStartAt={middleStartAt} onPrev={() => handleClick("left")} onNext={() => handleClick("right")} />
             </div>
         </div>
-            
-        </div>
+
         <Outlet />
     </div>
       )
+}
+
+
+function DebtDrawer({ list, loading, onClose, onPick }) {
+
+    const overlay = useRef(null);
+    const panel = useRef(null);
+
+    useEffect(() => {
+        gsap.fromTo(overlay.current, { opacity: 0 }, { opacity: 1, duration: 0.25 });
+        gsap.fromTo(panel.current, { x: "100%" }, { x: 0, duration: 0.45, ease: "power3.out" });
+    }, []);
+
+    const close = () => {
+        gsap.to(panel.current, { x: "100%", duration: 0.3, ease: "power2.in" });
+        gsap.to(overlay.current, { opacity: 0, duration: 0.3, onComplete: onClose });
+    };
+
+    return (
+        <div className="overlay drawer-overlay" ref={overlay} onMouseDown={(e) => { if (e.target === overlay.current) close() }}>
+            <div className="drawer" ref={panel}>
+                <div className="dialog-head">
+                    <h2>Liste des points qui doivent</h2>
+                    <button className="icon-btn dark" onClick={close} aria-label="Fermer"><IoClose /></button>
+                </div>
+
+                {loading ? <Loading label="Chargement…" /> : list.length === 0 ? <div className="empty">Personne ne doit rien.</div> :
+                    <div className="debt-list card" style={{ padding: 8, marginTop: 14 }}>
+                        {list.map((item, index) => (
+                            <button key={item.id} onClick={() => onPick(item.id)}>
+                                <span>{index + 1}. {item.name}</span>
+                                <strong>{formatAmount(item.sum)} Fcfa</strong>
+                            </button>
+                        ))}
+                    </div>
+                }
+            </div>
+        </div>
+    );
 }

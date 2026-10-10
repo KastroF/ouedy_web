@@ -1,600 +1,219 @@
-import React, { useContext, useEffect, useRef, useState } from 'react'
-import { AuthContext } from '../navigation/AuthProvider'
-import "../css/Dashboard.css"
-import logo from "../assets/images/emoney2.jpg"; 
-import { CiUser } from "react-icons/ci";
-import profileimage from "../assets/images/profile.jpg"
-import { COLORS } from '../constants/theme';
-import { FiLogOut } from "react-icons/fi";
-import { useFetchFunctions } from '../infrasctructures/Functions';
-import airtel from "../assets/images/airtel.png"
-import moov from "../assets/images/moov.png"
-import flash from "../assets/images/flash.png"
-import express from "../assets/images/images.png"
-import { TbReportAnalytics } from "react-icons/tb";
-import { FaChartBar } from "react-icons/fa";
+import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import gsap from 'gsap';
+import { FiUsers, FiShoppingBag } from "react-icons/fi";
+import { AuthContext } from '../navigation/AuthProvider'
+import { useFetchFunctions } from '../infrasctructures/Functions';
+import { GET_PARTNERS_URL, LOCK_URL, SEARCH_PARTNER_URL } from '../infrasctructures/config';
+import { formatAmount } from '../infrasctructures/orders';
+import { SERVICES } from '../constants/theme';
 import Partners from '../components/Partners';
-import Loading from '../components/Loading';
 import Modal from '../components/Modal';
-import { FcMindMap } from "react-icons/fc";
-import { useNavigate } from 'react-router-dom';
+import { toast } from '../components/Toaster';
 
-//https://emoney1-206c4d0f8346.herokuapp.com/
-//const GET_PARTNERS_URL = "https://emoney-8a55a36f3b9d.herokuapp.com/api/partner/getpartners"
-//const LOCK_URL = "https://emoney-8a55a36f3b9d.herokuapp.com/api/partner/partnerstatus"; 
+const ROLES = { agg: "Agrégateur", rec: "Recouvreur", pos: "Point de vente" }
 
-//const GET_PARTNERS_URL = "https://emoney1-206c4d0f8346.herokuapp.com/api/partner/getpartners"
-const GET_PARTNERS_URL = "https://ouedy-node.onrender.com/api/partner/getpartners"
+// Compteur qui défile jusqu'à sa valeur.
+function CountUp({ value }) {
 
+    const ref = useRef(null)
 
-//const LOCK_URL = "https://emoney1-206c4d0f8346.herokuapp.com/api/partner/partnerstatus"; 
-const LOCK_URL = "https://ouedy-node.onrender.com/api/partner/partnerstatus"; 
+    useLayoutEffect(() => {
+        const counter = { v: 0 }
+        const tween = gsap.to(counter, {
+            v: Number(value) || 0, duration: 1.1, ease: "power2.out",
+            onUpdate: () => { if (ref.current) ref.current.textContent = Math.round(counter.v).toLocaleString("fr-FR") }
+        })
+        return () => tween.kill()
+    }, [value])
 
-
-//const SEARCH_PARTNER_URL = "https://emoney1-206c4d0f8346.herokuapp.com/api/partner/searchpartners";
-const SEARCH_PARTNER_URL = "https://ouedy-node.onrender.com/api/partner/searchpartners";
-
-//https://emoney.onrender.com/
+    return <span ref={ref}>0</span>
+}
 
 
 export default function Dashboard() {
 
-    const {user, token, setRecss} = useContext(AuthContext); 
-    const [isClicked, setIsClicked] = useState("");
-    const {disconnect} = useFetchFunctions()
-    const [active, setActive] = useState("profile"); 
-    const divRef1 = useRef(null); 
-    const divRef = useRef(null); 
-    const divRef2 = useRef(null);
-    const partnersRef = useRef(null);
-    const blockRef = useRef(null);
-    const block2Ref = useRef(null)
+    const {user, token, setRecss, refreshUser} = useContext(AuthContext);
+    const {postFunction} = useFetchFunctions();
     const [status, setStatus] = useState("");
     const [partners, setPartners] = useState([]);
-    const {postFunction, laFonctionGet} = useFetchFunctions(); 
-    const [load, setLoad] = useState(false);
-    const [modalVisible, setModalVisible] = useState(false);
-    const [currrentItem, setCurrentItem] = useState(null);
-    const [leStatut, setLeStatut] = useState(false);
-
+    const [loadingList, setLoadingList] = useState(false);
+    const [pending, setPending] = useState(null);
+    const [modal, setModal] = useState(null);
     const [query, setQuery] = useState('');
     const [debouncedQuery, setDebouncedQuery] = useState(query);
-  
-    const [position, setPosition] = useState("");
     const [recs, setRecs] = useState([]);
-    const [count, setCount] = useState(null);
-    const navigate = useNavigate();
-    const [laValue, setLaValue] = useState(""); 
+    const root = useRef(null);
 
+    useLayoutEffect(() => {
+        const ctx = gsap.context(() => {
+            gsap.from(".hero > *", { y: 18, opacity: 0, duration: 0.6, stagger: 0.08, ease: "power3.out" })
+            gsap.from(".stat, .wallet", { y: 24, opacity: 0, duration: 0.55, stagger: 0.07, delay: 0.2, ease: "power3.out", clearProps: "all" })
+        }, root)
+        return () => ctx.revert()
+    }, [status])
 
-
-
-
-  
     useEffect(() => {
       const handler = setTimeout(() => {
         setDebouncedQuery(query);
       }, 500);
-  
-      // Clean up the timeout if the query changes before the timeout is over
+
       return () => {
         clearTimeout(handler);
       };
     }, [query]);
-  
+
     useEffect(() => {
+
       if (debouncedQuery) {
-        searchUsers(debouncedQuery);
-      }
-    }, [debouncedQuery]);
-  
-    const searchUsers =  (query) => {
 
+        postFunction(SEARCH_PARTNER_URL, {query: debouncedQuery, status: user.status}, token).then((data) => {
 
-      try {
-
-        postFunction(SEARCH_PARTNER_URL, {query, status: user.status}, token).then((data) => {
-
-                console.log("c'est chaud", data);
-
-                if(data && data.status === 0){
-
-                        setPartners(data.users);
-
-
-                }
-
-
+            if(data && data.status === 0){
+                setPartners(data.users);
+            }
         })
-      
-      } catch (error) {
-        console.error('Erreur lors de la recherche des utilisateurs:', error);
+
+      } else if (status) {
+
+        // Recherche effacée : on revient à la liste complète.
+        loadPartners(status);
       }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [debouncedQuery]);
 
+  const loadPartners = (text) => {
 
-    };
-
-    useEffect(() => {
-
-       // console.log(userStatus);
-       
-
-
-    },[])
-
-  const handleClick = (text) => {
-    setIsClicked(text);
-    setStatus(text);
-    setTimeout(() => {
-
-        setIsClicked(""); 
+        setLoadingList(true);
 
         postFunction(GET_PARTNERS_URL, {status: text, userStatus: user.status, startAt: 0 }, token).then((data) => {
+
+            setLoadingList(false);
 
             if(data && data.status === 0){
 
                     setPartners(data.data);
-                    
-                    setCount(data.count);
 
-                    const recs = data.recs.map(item => {
-
-                        return {label: item.name, value: item._id}    
-                    })
-                    setRecs([{label: user.name, value: user._id}, ...recs]);
-                    setRecss([{label: user.name, value: user._id}, ...recs])
-
-                    console.log("les recs", recs);
-
+                    const list = [{label: user.name, value: user._id}, ...data.recs.map(item => ({label: item.name, value: item._id}))];
+                    setRecs(list);
+                    setRecss(list);
             }
-    })
-
-        if(text === "rec" || text === "pos"){
-
-                handleClick1()
-        }
-
-    } , 200); 
-    
-    // Réinitialise l'effet après 200ms
-
-    if(text === "disconnect"){
-
-        disconnect().then(() => {
-
-            localStorage.removeItem("token"); 
-            localStorage.removeItem("user");
-    })
-
-    }
-
-
-
-
-  };
-
-  const onActive = (text) => {
-
-        setActive(text);
-
-        if(text === "test"){
-
-            navigate("/test");
-
-        }
-
-        if(text === "historic"){
-
-            navigate("/historic");
-
-        }
-
-        if(text === "report"){
-
-            navigate("/report");
-
-        }
+        })
   }
 
-    useEffect(() => {
+  const openList = (text) => {
 
-       // setToken(null);
-       //console.log(user);
-        //localStorage.removeItem("token");
+        setQuery("");
+        setStatus(text);
+        loadPartners(text);
+  }
 
-    },[]); 
+    const onStatus = (_id, active) => {
 
-    const handleClick1 = () => {
+           setPending(_id);
 
-            const t1 = gsap.timeline(); 
+           postFunction(LOCK_URL, {_id, active}, token).then((data) => {
 
-            t1.to(divRef.current, {display: "flex"}).to([divRef1.current, divRef2.current], {
-
-                    height: "50%", 
-                    duration: 1.5
-            }).to(blockRef.current, {
-               
-                opacity: 0, 
-                display: "none"
-            
-            }).to(block2Ref.current, {display: "block"}).to([divRef.current], {
-
-                    opacity: 0, 
-                    display: "none", 
-                    duration: 0.5, 
-                    ease: "power2.inOut"
-            })
-    }
-
-    const onStatus = (text, active) => {
-
-            setLoad(true);
-
-           postFunction(LOCK_URL, {_id: text, active}, token).then((data) => {
+                setPending(null);
 
                 if(data && data.status === 0){
 
-                   // console.log(data);
-                        setLoad(false)
-                        setPartners(olPartners => (
+                        setPartners(olPartners => olPartners.map((item) =>
+                            item._id === _id ? {...item, active: !item.active} : item
+                        ))
+                        toast(active ? "Compte bloqué" : "Compte débloqué", active ? "danger" : "success")
 
-                                olPartners.map((item) => 
-                                
-                                    item._id === text ? 
-                                    {...item, active: !item.active} : 
-                                    item
-                                )
-                            
-                            )
+                }else{
 
-                        )
+                        toast("Une erreur s'est produite", "danger")
                 }
-           }, (err) => {
-
-                console.log(err); 
-                setLoad(false);
            })
     }
 
-    const onGoBack = () => {
+    // Partners appelle openModal(statut, "plus" | "edit", id) ou openModal(id, "send").
+    const openModal = (first, mode, id) => {
 
-        const t1 = gsap.timeline(); 
-        
-        t1.to(divRef.current, {opacity: 1, display: "flex", duration: 0.5, ease: "power2.inOut"})
-        .to(block2Ref.current, {display: "none"})
-        .to(blockRef.current, {opacity: 1, display: "block"}).to([divRef1.current, divRef2.current], {
+        if(mode === "send"){
 
-            height: 0, 
-            duration: 1
-    }).to(divRef.current, {display: "none"})
-    }
+            setModal({ mode, item: partners.find(item => item._id === first) });
 
-    const openModal = (_id, status, id) => {
+        }else{
 
-           // alert(_id);
-
-           if(_id === "rec" || _id === "pos"){
-
-            setPosition(_id);
-            
-            if(id){
-
-                    setCurrentItem(partners.filter(item => item._id === id)[0]);
-            }
-
-           }else{
-
-            setCurrentItem(partners.filter(item => item._id === _id)[0]); 
-
-           }
-
-
-           setLeStatut(status);
-           setModalVisible(true);
-    }
-
-    const goBack = () => {
-
-            setModalVisible(false)
-    }
-
-
-    const onChange = (valeur) => {
-
-        setQuery(valeur);
-            
-    }
-
-
-    useEffect(() => {
-        const handler = setTimeout(() => {
-          setDebouncedQuery(query);
-        }, 500);
-    
-        // Clean up the timeout if the query changes before the timeout is over
-        return () => {
-          clearTimeout(handler);
-        };
-      }, [query]);
-    
-      useEffect(() => {
-        if (debouncedQuery) {
-          searchUsers(debouncedQuery);
+            setModal({ mode, position: first, item: id ? partners.find(item => item._id === id) : null });
         }
-      }, [debouncedQuery]);
-    
+    }
 
-    
+    const wallets = SERVICES.filter(s => user.services && user.services.includes(s.key))
 
   return (
-    <div style={{
-        width: "100vw", 
-        height: "100vh", 
-        position: "relative", 
-        boxSizing: "border-box"
-    }}>
+    <div ref={root}>
 
+        {modal && <Modal visible={true} mode={modal.mode} position={modal.position} item={modal.item} recs={recs}
+            onClose={() => setModal(null)} onDone={() => { refreshUser(); if(status) loadPartners(status); }} />}
 
-    <div className='main-dash'>
+        {status ?
 
-     
-        <div className='body-dash1'>
-            <div>
-                <img alt='le logo' src={logo} style={{
-                    height: 100, 
-                    width: 100, 
-                    borderRadius: 20, 
-                    objectFit: "cover"
-                }} />
-            </div>
-            <div className='menu-dash acafad'>
-                <div onClick={() => onActive("profile")}  className={`menu-li ${active === "profile" ? "is-actived" : ""}` }>
+            <Partners
+                status={status}
+                partners={partners}
+                loading={loadingList}
+                pending={pending}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onStatus={onStatus}
+                openModal={openModal}
+                goBack={() => { setStatus(""); setQuery(""); }} />
+
+        :
+
+        <div>
+            <section className="hero card" style={{ background: "linear-gradient(120deg, #fff 55%, var(--primary-soft))", marginBottom: 20 }}>
+                <span className="eyebrow">{ROLES[user.status]}</span>
+                <h1 style={{ fontSize: 28, marginTop: 6 }}>Bonjour {user.name} 👋</h1>
+                <p style={{ color: "var(--muted)", margin: "8px 0 0" }}>
+                    Vos soldes et commandes se mettent à jour en direct, dès qu'un téléphone du réseau fait une opération.
+                </p>
+            </section>
+
+            {(user.status === "agg" || user.status === "pos") && <div className="stats" style={{ marginBottom: 24 }}>
+
+                {user.status === "agg" && <button className="stat" onClick={() => openList("rec")}>
+                    <span className="stat-icon"><FiUsers /></span>
+                    <span className="stat-value"><CountUp value={user.recouvreurs} /></span>
+                    <span className="stat-label">Recouvreurs</span>
+                </button>}
+
+                <button className="stat" onClick={() => openList("pos")}>
+                    <span className="stat-icon orange"><FiShoppingBag /></span>
+                    <span className="stat-value"><CountUp value={user.pos} /></span>
+                    <span className="stat-label">Points de vente</span>
+                </button>
+            </div>}
+
+            {wallets.length > 0 && <>
+                <div className="page-head" style={{ marginBottom: 12 }}>
                     <div>
-                        <CiUser />
-                    </div>
-                    <div>
-                        Mon Profil
+                        <h2 style={{ fontSize: 18 }}>Profils activés</h2>
+                        <p>{user.status === "rec" ? "Soldes de votre agrégateur (téléphone d'envoi automatique)." : "Soldes connus des SIM du téléphone d'envoi automatique."}</p>
                     </div>
                 </div>
 
-                <div  onClick={() => onActive("historic")}  className={`menu-li ${active === "historic" ? "is-actived" : ""}` }>
-                    <div>
-                        <TbReportAnalytics />
-                    </div>
-                    <div>
-                        Historique
-                    </div>
-                </div>
-
-                <div onClick={() => onActive("report")}   className={`menu-li ${active === "report" ? "is-actived" : ""}` }>
-                    <div>
-                        <FaChartBar />
-                    </div>
-                    <div>
-                        Rapport
-                    </div>
-                </div>
-
-            </div>
-        </div>
-        <div className='body-dash2'>
-
-       <Modal dismiss={() => setModalVisible(false)} recs={recs}   visible={modalVisible} item={currrentItem} position={position} status={leStatut} /> 
-
-        <div ref={divRef} style={{
-            position: "absolute", 
-            height: "100%", 
-            width: "100%", 
-            zIndex: 10,
-            display: "none", 
-            flexDirection: "column", 
-            justifyContent: "space-between"
-        }} >
-            <div style={{
-                width: "100%", 
-                height: 0, 
-                backgroundColor: COLORS.gray3
-            }} ref={divRef1}>
-
-            </div>
-            <div style={{
-                width: "100%", 
-                height: 0, 
-                backgroundColor: COLORS.gray3
-            }} ref={divRef2}>
-
-            </div>
-        </div>
-        <div ref={block2Ref} style={{
-            width: "100%", 
-            height: "100%", 
-           
-            display: "none"
-        }}>
-                {
-        load ? <Loading /> : 
-<Partners onStatus={(text, active) => onStatus(text, active)} 
-status={status} userStatus={user.status} openModal={(_id, status, id) => openModal(_id, status, id)} 
-value={query}
-onChange={(e) => onChange(e.target.value)}
-partners={partners} goBack={onGoBack} />}
-        </div>
-        <div ref={blockRef}>
-            <div className='headerr'>
-
-            </div>
-            <div style={{
-                marginLeft: 70, 
-                marginTop: -50, 
-                display: "flex", 
-                flexDirection: "column", 
-                justifyContent: "center"
-            }}>
-                <img alt='image_de_profil' src={profileimage} style={{
-                    width: 120, 
-                    height: 120, 
-                    borderRadius: "50%", 
-                    border: "6px solid #fff"
-                }} />
-                <div style={{marginTop: 5, fontSize: 20, fontWeight: "bold"}} className="acafad">
-                    {user.name}
-                </div>
-                <div className='body-dash3 acafad'>
-                     
-                        {user.status === "agg" && <div onClick={() => handleClick("rec")} className={isClicked === "rec" ? "clicked" : ""}  style={{backgroundColor: COLORS.gray3}}>
-                            {user.recouvreurs && user.recouvreurs}
-                            <div style={{
-                                marginTop: 4
-                            }}>
-                                Recouvreurs
+                <div className="wallets">
+                    {wallets.map(s => (
+                        <div className="wallet" key={s.key}>
+                            <img src={s.logo} alt="" />
+                            <div>
+                                <div className="wallet-name">{s.label}</div>
+                                <div className="wallet-phone">{user[s.phone] || "—"}</div>
+                                {Number.isFinite(user[s.balance])
+                                    ? <div className="wallet-balance">{formatAmount(user[s.balance])} Fcfa</div>
+                                    : <div className="wallet-balance is-empty">Solde pas encore reçu</div>}
                             </div>
-                    </div> }
-
-                    {(user.status === "agg" || user.status === "pos") && <div onClick={() => handleClick("pos")} className={isClicked === "pos" ? "clicked" : ""} style={{backgroundColor: COLORS.gray3}}>
-                            {user.pos && user.pos}
-                            <div style={{
-                                marginTop: 4
-                            }}>
-                                Points de vente
-                            </div>
-                    </div> }
-
-                        <div onClick={() => handleClick("disconnect")}  className={isClicked === "disconnect" ? "clicked" : ""} style={{
-                            backgroundColor: "rgb(41, 89, 152)", 
-                            cursor: "pointer"
-                        }}> 
-                            <FiLogOut size={50} color="#fff" />
                         </div>
-
+                    ))}
                 </div>
-                <div className='acafad' style={{
-                    marginTop: 30, 
-                    
-                   
-                }}>
-                    <div style={{
-                        fontWeight: "bolder", 
-                        fontSize: 20
-                    }}>
-                        Profils activés : 
-                    </div>
-                    
-                    <div style={{ 
-                        marginLeft: 20
-                    }}>
-                    <div style={{
-                        display: "flex", 
-                        alignItems: "center", 
-                        justifyContent: "space-around"
-                    }}>
-                         {
-                        user.services.filter(item => item === 'am').length > 0 && <div style={{
-                            marginTop: 10
-                        }} 
-                            className="flex-auto"
-                        >
-                                <div>
-                                    <img alt='logo_am' src={airtel} style={{
-                                        height: 50, 
-                                        width: 50, 
-                                        borderRadius: "50%"
-                                    }} />
-                                </div>
-                                <div >   
-                                    Airtel Money : <strong>{user.amPhone}</strong> 
-                                    <div> solde : <strong> {user.amBalance && user.amBalance.toLocaleString("Fr-fr")} Fcfa </strong> </div>
-                                </div>
-                            </div>
-
-                            
-                        }
-
-                        {
-                        user.services.filter(item => item === 'mm').length > 0 && <div style={{
-                            marginTop: 10
-                        }} 
-                            className="flex-auto"
-                        >
-                                <div>
-                                    <img alt='logo_moov' src={moov} style={{
-                                        height: 50, 
-                                        width: 50, 
-                                        borderRadius: "50%"
-                                    }} />
-                                </div>
-                                <div >   
-                                    Moov Money : <strong>{user.mmPhone}</strong> 
-                                    <div> solde : <strong> {user.mmBalance && user.mmBalance.toLocaleString("Fr-fr")} Fcfa </strong> </div>
-                                </div>
-                            </div>
-
-                            
-                        }
-                        </div>
-                        <div  
-                            style={{
-                                display: "flex", 
-                                alignItems: "center", 
-                                justifyContent: "space-between", 
-                                paddingRight: 100, 
-                                boxSizing: "border-box"
-                            }}
-                        >
-
-                        
-                        {
-                        user.services.filter(item => item === 'flash').length > 0 && <div style={{
-                            marginTop: 10
-                        }} 
-                            className="flex-auto"
-                        >
-                                <div>
-                                    <img alt='logo_flash' src={flash} style={{
-                                        height: 50, 
-                                        width: 50, 
-                                        borderRadius: "50%"
-                                    }} />
-                                </div>
-                                <div >   
-                                    Flash Airtel   : <strong >  {user.flashPhone}</strong> 
-                                    <div> solde : <strong> {user.flashBalance && user.flashBalance.toLocaleString("Fr-fr")} Fcfa </strong> </div>
-                                </div>
-                            </div>
-
-                            
-                        }
-                         {
-                        user.services.filter(item => item === 'express').length > 0 && <div style={{
-                            marginTop: 10
-                        }} 
-                            className="flex-auto"
-                        >
-                                <div>
-                                    <img alt='logo_express' src={express} style={{
-                                        height: 50, 
-                                        width: 50, 
-                                        borderRadius: "50%"
-                                    }} />
-                                </div>
-                                <div >   
-                                    Express Libretis   : <strong >  {user.expressPhone}</strong> 
-                                    <div> solde : <strong> {user.expressBalance && user.expressBalance.toLocaleString("Fr-fr")} Fcfa </strong> </div>
-                                </div>
-                            </div>
-
-                            
-                        }
-                        </div>
-                    </div>
-                   
-                </div>
-            </div>
+            </>}
         </div>
-           
-        </div>
+        }
     </div>
-        
-</div>
   )
 }
