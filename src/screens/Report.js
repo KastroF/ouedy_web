@@ -47,6 +47,7 @@ export default function Report() {
     const [amount2, setAmount2] = useState(0);
     const [amount3, setAmount3] = useState(0);
     const [amount4, setAmount4] = useState(0);
+    const [toPay, setToPay] = useState(0);
     const [service, setService] = useState("Airtel Money");
     const [recId, setRecId] = useState(user._id);
     const [loading, setLoading] = useState(true);
@@ -88,6 +89,7 @@ export default function Report() {
                    setAmount2(data.cash);
                    setAmount3(data.amount1);
                    setAmount4(data.amount2);
+                   setToPay(data.toPay || 0);
                    setStartAt(data.startAt);
            }
 
@@ -180,6 +182,7 @@ export default function Report() {
                 {isRetour ?
                 <div style={{ marginTop: 14 }}>
                     <div className="kv"><span>Total des retours</span><strong>{formatAmount(amount)} Fcfa</strong></div>
+                    <div className="kv"><span>Espèces à remettre (toutes dates)</span><strong>{formatAmount(toPay)} Fcfa</strong></div>
                 </div> :
                 <div style={{ marginTop: 14 }}>
                     <div className="kv"><span>Montant</span><strong>{formatAmount(amount)} Fcfa</strong></div>
