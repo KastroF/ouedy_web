@@ -21,6 +21,9 @@ const REPORT_SERVICES = {
     express: {label: "Express Libertis", value: "Express"},
 };
 
+// Tous les retours (tous services) des points sous la charge du collaborateur choisi.
+const RETOUR = {label: "Retour", value: "Retour"};
+
 const today = () => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -57,7 +60,8 @@ export default function Report() {
     const listRef = useRef(null);
     const [flashId, flash] = useFlash();
 
-    const services = (user.services || []).map(item => REPORT_SERVICES[item]).filter(Boolean);
+    const services = [...(user.services || []).map(item => REPORT_SERVICES[item]).filter(Boolean), RETOUR];
+    const isRetour = service === RETOUR.value;
 
     useEffect(() => {
 
@@ -173,16 +177,20 @@ export default function Report() {
                     {searching ? <span className="btn-spinner" /> : <FiSearch />} Rechercher
                 </button>
 
+                {isRetour ?
+                <div style={{ marginTop: 14 }}>
+                    <div className="kv"><span>Total des retours</span><strong>{formatAmount(amount)} Fcfa</strong></div>
+                </div> :
                 <div style={{ marginTop: 14 }}>
                     <div className="kv"><span>Montant</span><strong>{formatAmount(amount)} Fcfa</strong></div>
                     <div className="kv"><span>Recouvrement cash</span><strong>{formatAmount(amount3)} Fcfa</strong></div>
                     <div className="kv"><span>Retours e-cash</span><strong>{formatAmount(amount4)} Fcfa</strong></div>
                     <div className="kv"><span>Espèces remises</span><strong>{formatAmount(amount2)} Fcfa</strong></div>
-                </div>
+                </div>}
             </div>
 
             <div>
-                {loading ? <Loading label="Chargement du rapport…" /> : orders.length === 0 ? <div className="card empty">Aucune opération sur cette période.</div> :
+                {loading ? <Loading label="Chargement du rapport…" /> : orders.length === 0 ? <div className="card empty">{isRetour ? "Aucun retour sur cette période." : "Aucune opération sur cette période."}</div> :
                     <div ref={listRef}>
                         {orders.map((item) => <Item item={item} key={item.order._id} recId={recId} flash={flashId === item.order._id} />)}
                     </div>
